@@ -248,8 +248,8 @@ def test_meddev_result_counts(meddev_vault: VaultScaffoldResult) -> None:
     # 5 admin folders (root, _system, _attachments, _branding, exports) +
     # 30 node-type folders = 35.
     assert meddev_vault.folder_count == 35
-    # 5 _system + 2 _branding + .gitignore + README.md = 9.
-    assert meddev_vault.file_count == 9
+    # 5 _system + 2 _branding + .gitignore + .gitattributes + README.md = 10.
+    assert meddev_vault.file_count == 10
     assert meddev_vault.files_skipped == []
 
 
@@ -305,8 +305,8 @@ def test_running_scaffold_twice_skips_files_without_force(tmp_path: Path) -> Non
     scaffold(tmp_path / "v", "medical-device", init_git=False)
     second = scaffold(tmp_path / "v", "medical-device", init_git=False)
     assert second.file_count == 0
-    # 5 _system + 2 _branding + .gitignore + README.md
-    assert len(second.files_skipped) == 9
+    # 5 _system + 2 _branding + .gitignore + .gitattributes + README.md
+    assert len(second.files_skipped) == 10
 
 
 def test_force_regenerates_scaffold_managed_files(tmp_path: Path) -> None:

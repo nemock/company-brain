@@ -196,6 +196,9 @@ def scaffold(
     # place, preserving user-added rules outside the markers. Legacy
     # vaults without markers are preserved as-is.
     _write_gitignore(vault_path / ".gitignore", force=force, result=result)
+    # .gitattributes: additive only (never rewrites user rules), so it runs
+    # the same with or without --force.
+    _write_gitattributes(vault_path / ".gitattributes", result=result)
     # README is also marker-aware: when --force runs against an existing
     # README that has the cb:auto markers, we splice just the auto-block
     # in place and preserve everything outside. Full overwrite only
@@ -246,6 +249,34 @@ def _enumerate_folders(vault_path: Path, active_types: tuple[NodeTypeSpec, ...])
 # ---------------------------------------------------------------------------
 # File writer helper
 # ---------------------------------------------------------------------------
+
+
+LOG_MERGE_RULE = "_system/LOG.md merge=union"
+
+_GITATTRIBUTES = f"""# company-brain vault-level .gitattributes
+# The vault log is append-only. Git's built-in union merge keeps both
+# branches' new entries instead of raising a conflict at the end of the file.
+{LOG_MERGE_RULE}
+"""
+
+
+def _write_gitattributes(path: Path, *, result: VaultScaffoldResult) -> None:
+    """Ensure the vault log merges by union. Creates the file, or appends the
+    one rule to an existing file that lacks it; otherwise leaves it alone."""
+
+    if not path.exists():
+        path.write_text(_GITATTRIBUTES, encoding="utf-8")
+        result.files_written.append(path)
+        return
+    existing = path.read_text(encoding="utf-8")
+    if any(line.strip() == LOG_MERGE_RULE for line in existing.splitlines()):
+        result.files_skipped.append(path)
+        return
+    separator = "" if existing.endswith("\n") or not existing else "\n"
+    path.write_text(
+        existing + separator + "\n" + _GITATTRIBUTES.split("\n", 1)[1], encoding="utf-8"
+    )
+    result.files_written.append(path)
 
 
 def _write_or_skip(

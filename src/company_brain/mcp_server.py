@@ -1,6 +1,6 @@
 """A read-only MCP server for one vault (``cb mcp serve``).
 
-Exposes the query surface (search, get-node, neighbors, list-nodes,
+Exposes the query surface (search, get-node, neighbors, list-nodes, recent-log,
 describe-profile) as MCP tools so any MCP client (Claude Desktop, Claude
 Code, Cursor, Zed and others) can query a vault without a shell.
 
@@ -29,6 +29,7 @@ from .index import MAX_NEIGHBOR_DEPTH, SearchIndexError, neighbors, search
 from .intake_helpers import ProfileLookupError, describe_profile
 from .query_helpers import NodeNotFoundError, get_node, list_nodes
 from .vault import VaultNotFoundError
+from .vault_log import read_entries
 
 SERVER_NAME = "company-brain"
 
@@ -141,6 +142,15 @@ def _list_nodes(vault: Path, args: dict[str, Any]) -> Any:
 
 def _describe_profile(vault: Path, args: dict[str, Any]) -> Any:
     return describe_profile(vault_path=vault)
+
+
+def _recent_log(vault: Path, args: dict[str, Any]) -> Any:
+    entries = read_entries(
+        vault,
+        limit=_optional_int(args, "limit", default=10, minimum=1, maximum=100),
+        kind=_optional_str(args, "kind"),
+    )
+    return {"count": len(entries), "entries": [e.to_dict() for e in entries]}
 
 
 _STR = {"type": "string"}
@@ -261,6 +271,28 @@ TOOLS: tuple[Tool, ...] = (
         ),
         input_schema={"type": "object", "properties": {}, "additionalProperties": False},
         handler=_describe_profile,
+    ),
+    Tool(
+        name="recent_log",
+        description=(
+            "The newest entries of the vault log (_system/LOG.md), oldest of them "
+            "first: what was ingested, captured, repaired or filed back, and when. "
+            "Kinds include ingest, intake, query, lint, repair, decay, decision."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "How many recent entries (default 10).",
+                },
+                "kind": {**_STR, "description": "Only entries of this kind."},
+            },
+            "additionalProperties": False,
+        },
+        handler=_recent_log,
     ),
 )
 

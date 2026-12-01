@@ -21,6 +21,7 @@ the ``app`` Typer instance below as they land per the roadmap:
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import typer
@@ -70,6 +71,9 @@ from .scaffold import ProfileNotFoundError, scaffold as scaffold_vault
 from .schema import PROFILE_SPECS
 from .validator import VaultNotFoundError, summarize, validate
 from .vault import load_vault
+from .vault_log import KNOWN_KINDS as KNOWN_LOG_KINDS
+from .vault_log import append_entry as append_log_entry
+from .vault_log import read_entries as read_log_entries
 from .viewer import VIEW_MODES, ViewerProfileError, render_viewer
 
 app = typer.Typer(
@@ -1120,8 +1124,6 @@ def maintain_decay_command(
 
     today_date = None
     if today is not None:
-        from datetime import date
-
         try:
             today_date = date.fromisoformat(today)
         except ValueError as exc:
@@ -1156,14 +1158,64 @@ def maintain_audit_command(
         "-P",
         help="Vault directory. Defaults to the current directory.",
     ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Print the report as JSON (for skills and agents)."
+    ),
+    today: str | None = typer.Option(
+        None, "--today", help="Reference date (YYYY-MM-DD) for review-due and decay. Default: today."
+    ),
+    stale_after_months: float = typer.Option(
+        6.0,
+        "--stale-after-months",
+        help="List nodes not verified within this many months as review-due (default 6).",
+    ),
+    max_items: int = typer.Option(
+        25, "--max-items", help="Text output: nodes listed per finding before '…and N more'."
+    ),
 ) -> None:
-    """Read-only health summary: repair candidates, decay candidates, notices."""
+    """Read-only health summary: repair and decay candidates, plus lint findings.
+
+    Lint findings: isolated nodes, sources nothing derives from, claims with
+    no derived_from, body mentions of node ids that don't exist or have no
+    edge, explicit contradictions, and nodes due for review.
+    """
 
     try:
-        report = maintain_audit(path.resolve())
+        today_date = date.fromisoformat(today) if today else None
+    except ValueError as exc:
+        typer.secho(f"error: --today must be YYYY-MM-DD, got {today!r}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    try:
+        report = maintain_audit(
+            path.resolve(), today=today_date, stale_after_months=stale_after_months
+        )
     except VaultNotFoundError as exc:
         typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from exc
+
+    if as_json:
+        typer.echo(
+            to_json(
+                {
+                    "repair_candidates": [
+                        {"code": a.code, "node_id": a.node_id, "detail": a.detail}
+                        for a in report.repair_candidates
+                    ],
+                    "decay_candidates": [
+                        {
+                            "node_id": a.node_id,
+                            "volatility_class": a.volatility_class,
+                            "age_months": a.age_months,
+                            "confidence_before": a.confidence_before,
+                            "confidence_after": a.confidence_after,
+                        }
+                        for a in report.decay_candidates
+                    ],
+                    "findings": [f.to_dict() for f in report.findings],
+                }
+            )
+        )
+        return
 
     typer.echo(f"Repair candidates: {len(report.repair_candidates)}")
     for action in report.repair_candidates:
@@ -1183,6 +1235,11 @@ def maintain_audit_command(
             typer.colors.CYAN if finding.severity == "info" else typer.colors.YELLOW
         )
         typer.secho(f"  [{finding.severity}] {finding.code}: {finding.message}", fg=color)
+        for item in finding.items[:max_items]:
+            typer.echo(f"      {item}")
+        hidden = len(finding.items) - max_items
+        if hidden > 0:
+            typer.echo(f"      …and {hidden} more (--max-items or --json for all)")
 
 
 @maintain_app.command("rebuild-index")
@@ -1340,6 +1397,78 @@ def maintain_rebuild_readme_command(
         typer.echo(f"{prefix}Regenerated auto-section in {result.path}")
     else:
         typer.echo(f"{prefix}{result.status}: {result.detail}")
+
+
+log_app = typer.Typer(
+    name="log",
+    help="The vault log (_system/LOG.md): an append-only record of what happened and when.",
+    no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+app.add_typer(log_app, name="log")
+
+
+@log_app.command("add")
+def log_add_command(
+    kind: str = typer.Option(
+        ...,
+        "--kind",
+        "-k",
+        help=f"Entry kind, e.g. {', '.join(KNOWN_LOG_KINDS)}.",
+    ),
+    title: str = typer.Option(..., "--title", "-t", help="One-line title."),
+    nodes: list[str] | None = typer.Option(
+        None, "--node", "-N", help="A node id this entry touched. Repeat for several."
+    ),
+    note: str | None = typer.Option(None, "--note", help="Optional free-text detail."),
+    path: Path = typer.Option(
+        Path("."), "--path", "-P", help="Vault directory. Defaults to the current directory."
+    ),
+    entry_date: str | None = typer.Option(
+        None, "--date", help="Entry date (YYYY-MM-DD). Default: today."
+    ),
+) -> None:
+    """Append an entry to `_system/LOG.md`. Never rewrites earlier entries."""
+
+    vault = path.resolve()
+    if not (vault / "_system" / "PROFILE.md").is_file():
+        typer.secho(
+            f"error: {vault} does not look like a company-brain vault (missing _system/PROFILE.md)",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    try:
+        day = date.fromisoformat(entry_date) if entry_date else None
+        entry = append_log_entry(vault, kind, title, nodes=nodes, note=note, today=day)
+    except ValueError as exc:  # LogError subclasses ValueError, as does a bad --date
+        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"Logged: [{entry.date}] {entry.kind} | {entry.title}")
+
+
+@log_app.command("show")
+def log_show_command(
+    path: Path = typer.Option(
+        Path("."), "--path", "-P", help="Vault directory. Defaults to the current directory."
+    ),
+    limit: int = typer.Option(10, "--limit", "-l", help="Newest N entries (default 10)."),
+    kind: str | None = typer.Option(None, "--kind", "-k", help="Only entries of this kind."),
+    as_json: bool = typer.Option(False, "--json", help="Print entries as JSON."),
+) -> None:
+    """Show the most recent log entries, oldest of them first."""
+
+    entries = read_log_entries(path.resolve(), limit=limit, kind=kind)
+    if as_json:
+        typer.echo(to_json({"count": len(entries), "entries": [e.to_dict() for e in entries]}))
+        return
+    if not entries:
+        typer.echo("No log entries.")
+        return
+    for entry in entries:
+        typer.echo(f"[{entry.date}] {entry.kind} | {entry.title}")
+        if entry.nodes:
+            typer.echo(f"    nodes: {', '.join(entry.nodes)}")
 
 
 mcp_app = typer.Typer(

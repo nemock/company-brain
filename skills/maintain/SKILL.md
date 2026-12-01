@@ -1,6 +1,6 @@
 ---
 name: maintain
-description: Audit and repair a company-brain vault. cb maintain repair auto-fixes filename-id mismatch, missing inverse edges (preceded_by ↔ followed_by), and missing controlled_document:false on risk/IFU nodes; it also regenerates _system/INDEX.md and refreshes the auto-section of the vault-level README.md (between cb:auto markers). cb maintain decay applies half-life confidence decay to fact snapshots linked to volatile metrics. cb maintain rebuild-index regenerates _system/INDEX.md only. cb maintain rebuild-readme regenerates the README auto-section only. cb maintain init-readme-markers and cb maintain init-gitignore-markers add the cb:auto and cb:gitignore-managed markers to legacy vaults (non-destructive upgrade path). cb maintain audit reports vault health read-only. cb validate --fix wires the repair pass into validation.
+description: Audit and repair a company-brain vault. cb maintain repair auto-fixes filename-id mismatch, missing inverse edges (preceded_by ↔ followed_by), and missing controlled_document:false on risk/IFU nodes; it also regenerates _system/INDEX.md and refreshes the auto-section of the vault-level README.md (between cb:auto markers). cb maintain decay applies half-life confidence decay to fact snapshots linked to volatile metrics. cb maintain rebuild-index regenerates _system/INDEX.md only. cb maintain rebuild-readme regenerates the README auto-section only. cb maintain init-readme-markers and cb maintain init-gitignore-markers add the cb:auto and cb:gitignore-managed markers to legacy vaults (non-destructive upgrade path). cb maintain audit reports vault health read-only, including lint checks (isolated nodes, unused sources, claims without provenance, dangling and unlinked id mentions, open contradictions, nodes due for review); the skill adds a judgment-based lint pass for implicit contradictions and missing entities and logs it with cb log add. repair and decay append to _system/LOG.md when they change a node. cb validate --fix wires the repair pass into validation.
 ---
 
 # maintain
@@ -61,11 +61,41 @@ Read-only health summary. Same data `repair` and `decay` would surface, plus gen
 - `no-sources` (notice) — vault has no source nodes. Claims will have no provenance; the MRD's "Uncited claims" section will be large.
 - `no-pillars` (notice) — vault has no pillars. `query` has nothing to auto-inject.
 
+Plus the mechanical lint checks. Each lists the nodes involved:
+
+- `isolated-node` (notice) — no edges in or out. No graph walk can reach it. Link it or retire it.
+- `unused-source` (notice) — a source nothing `derived_from`s. Ingested, but no claim rests on it yet: either the atomize pass stopped early or the source isn't worth keeping.
+- `no-provenance` (notice) — a pillar, decision, pattern, hypothesis or fact with no outbound `derived_from`. Nothing shows where the claim comes from.
+- `dangling-mention` (notice) — the body mentions a node id (in backticks, or an `[[wikilink]]`) that doesn't exist. A typo, or a node that should be captured.
+- `unlinked-mention` (notice) — the body mentions a real node but there's no edge between the two in either direction. Add the typed edge so search and graph walks follow the reference.
+- `open-contradiction` (info) — every explicit `contradicts` pair. Preserved by design; listed so they get re-checked against new evidence, never auto-resolved.
+- `review-due` (notice) — `verified_at` older than `--stale-after-months` (default 6), oldest first, with the node's `staleness_signal`. Sources are skipped (immutable records). A `staleness_signal` starting with "Frozen" opts a node out (historical IFUs, past clearances).
+
 ```bash
 cb maintain audit --path <vault>
+cb maintain audit --path <vault> --json                       # full lists, for you to work through
+cb maintain audit --path <vault> --stale-after-months 12      # looser review window
 ```
 
 Use this when checking on someone else's vault before suggesting changes — it shows what's repairable vs. what needs attention without touching anything.
+
+### Lint pass (`audit` + your judgment)
+
+The audit finds what code can find. Two checks need reading, so they're yours:
+
+1. **Implicit contradictions.** Two nodes that disagree with no `contradicts` edge between them. Work through the pillars and decisions: for each, `cb search` its key terms and read the top hits of claim types (decision, fact, pattern, hypothesis, source). Look for different numbers for the same thing, a decision that a newer source undercuts, or a fact past a pillar's stated threshold.
+2. **Missing entities.** Competitors, customers, products, standards or people named in several node bodies that have no node of their own. `cb search "<name>"` shows how often a name recurs; three or more mentions with no node is worth flagging.
+
+Then run through the `review-due` list: for each node, judge from its `staleness_signal` and the recent log (`cb log show`) whether it plausibly went stale.
+
+**Propose, don't write.** Present the findings as a list: the nodes, what you'd change (add a `contradicts` edge, capture a competitor via `intake`, re-verify a node), and why. Make changes only after the user agrees, then validate. Finish by logging the pass, whatever came of it:
+
+```bash
+cb log add --path <vault> --kind lint --title "Lint pass: <n> findings, <m> fixed" \
+  --node <id> ... --note "<what was fixed, what was deferred>"
+```
+
+A monthly lint pass is a reasonable cadence for an active vault.
 
 ### Index regeneration (`cb maintain rebuild-index`)
 
@@ -144,4 +174,5 @@ A legacy `.gitignore` without the cb:gitignore-managed markers is preserved as-i
 
 - Run `cb validate --path <vault>` again. Confirm error count went down.
 - Tell the user what changed (count + classes of fix). Offer to commit if the vault is a git repo.
+- `repair` and `decay` already wrote their own `_system/LOG.md` entries; don't add duplicates. Log a lint pass yourself (see above).
 - If you just ran `decay`, regenerate any open exports (`cb render mrd`, `cb render one-pager`) so the freshly-decayed confidences show up.

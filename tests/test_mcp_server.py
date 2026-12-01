@@ -123,7 +123,7 @@ def test_batch_requests(server: Server) -> None:
 def test_tools_list(server: Server) -> None:
     tools = server.handle(_request("tools/list"))["result"]["tools"]
     assert [t["name"] for t in tools] == [
-        "search", "get_node", "neighbors", "list_nodes", "describe_profile",
+        "search", "get_node", "neighbors", "list_nodes", "describe_profile", "recent_log",
     ]
     for tool in tools:
         assert tool["inputSchema"]["type"] == "object"

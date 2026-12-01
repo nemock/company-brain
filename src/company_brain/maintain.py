@@ -14,8 +14,14 @@ Read+write companion to the validator. Five capabilities:
    decay so re-runs are idempotent.
 3. **INDEX.md regeneration** — writes ``_system/INDEX.md`` listing every
    node by category.
-4. **Audit report** — read-only summary of vault health.
+4. **Audit report** — read-only summary of vault health, including the
+   lint checks: isolated nodes, unused sources, claims without
+   provenance, dangling and unlinked body mentions of node ids, explicit
+   contradictions, and nodes due for review.
 5. **`cb validate --fix`** wires into the auto-repair pass.
+
+``repair`` and ``decay`` append an entry to ``_system/LOG.md`` whenever
+they change a node (see :mod:`company_brain.vault_log`).
 
 What this module deliberately does NOT do:
 
@@ -31,6 +37,7 @@ What this module deliberately does NOT do:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -47,11 +54,13 @@ from .scaffold import (
 )
 from .schema import (
     EDGE_TYPES,
+    NODE_TYPES,
     NodeCategory,
     get_active_node_types,
     get_node_type,
 )
 from .vault import Node, Vault, VaultNotFoundError, load_vault, split_frontmatter
+from .vault_log import append_entry
 
 
 # ---------------------------------------------------------------------------
@@ -114,6 +123,17 @@ class AuditFinding:
     severity: str  # "info" | "notice"
     code: str
     message: str
+    # One human-readable line per affected node or pair, when the finding
+    # is about specific nodes (e.g. "pillar-x mentions `decision-y`").
+    items: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "severity": self.severity,
+            "code": self.code,
+            "message": self.message,
+            "items": self.items,
+        }
 
 
 @dataclass
@@ -127,6 +147,13 @@ class AuditReport:
 # Decay constants
 # ---------------------------------------------------------------------------
 
+
+# Audit: a node whose verified_at is older than this is listed as due for
+# review (unless it is a source, or its staleness_signal starts "Frozen").
+DEFAULT_STALE_AFTER_MONTHS = 6.0
+
+# Node types that state claims and so should trace back to evidence.
+_CLAIM_TYPES = frozenset({"pillar", "decision", "pattern", "hypothesis", "fact"})
 
 # Half-life in months per volatility_class. PRD §14 numbers.
 _HALF_LIFE_MONTHS = {
@@ -193,6 +220,20 @@ def repair(vault_path: Path, *, dry_run: bool = False) -> RepairResult:
     readme_outcome = rebuild_readme(vault_path, strict=False, dry_run=dry_run)
     result.readme_status = readme_outcome.status
 
+    # 6. Log node changes (not the routine INDEX/README regeneration, so an
+    # idempotent re-run leaves the log alone).
+    if result.actions and not dry_run:
+        counts: dict[str, int] = {}
+        for action in result.actions:
+            counts[action.code] = counts.get(action.code, 0) + 1
+        append_entry(
+            vault_path,
+            "repair",
+            f"cb maintain repair: {len(result.actions)} fix(es)",
+            nodes=sorted({a.node_id for a in result.actions}),
+            note=", ".join(f"{code} × {n}" for code, n in sorted(counts.items())),
+        )
+
     return result
 
 
@@ -214,15 +255,42 @@ def decay(
         action = _maybe_decay(node, vault_path, nodes_by_id, today, dry_run=dry_run)
         if action is not None:
             result.actions.append(action)
+    if result.actions and not dry_run:
+        append_entry(
+            vault_path,
+            "decay",
+            f"cb maintain decay: {len(result.actions)} confidence update(s)",
+            nodes=[a.node_id for a in result.actions],
+            note="\n".join(
+                f"- {a.node_id}: {a.confidence_before:.3f} → {a.confidence_after:.3f}"
+                for a in result.actions
+            ),
+            today=today,
+        )
     return result
 
 
-def audit(vault_path: Path) -> AuditReport:
-    """Read-only health summary."""
+def audit(
+    vault_path: Path,
+    *,
+    today: date | None = None,
+    stale_after_months: float = DEFAULT_STALE_AFTER_MONTHS,
+) -> AuditReport:
+    """Read-only health summary.
 
+    Beyond the repair and decay previews, runs the lint checks: isolated
+    nodes, sources nothing cites, claims with no provenance, body mentions
+    of node ids that don't resolve or have no matching edge, explicit
+    contradictions, and nodes due for review (``verified_at`` older than
+    ``stale_after_months``).
+    """
+
+    today = today or date.today()
     repair_preview = repair(vault_path, dry_run=True)
-    decay_preview = decay(vault_path, dry_run=True)
-    findings = _audit_findings(load_vault(vault_path))
+    decay_preview = decay(vault_path, today=today, dry_run=True)
+    findings = _audit_findings(
+        load_vault(vault_path), today=today, stale_after_months=stale_after_months
+    )
     return AuditReport(
         repair_candidates=repair_preview.actions,
         decay_candidates=decay_preview.actions,
@@ -920,7 +988,18 @@ def _render_index(vault: Vault) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _audit_findings(vault: Vault) -> list[AuditFinding]:
+def _audit_findings(
+    vault: Vault,
+    *,
+    today: date | None = None,
+    stale_after_months: float = DEFAULT_STALE_AFTER_MONTHS,
+) -> list[AuditFinding]:
+    findings = _audit_size_findings(vault)
+    findings.extend(_audit_lint_findings(vault, today or date.today(), stale_after_months))
+    return findings
+
+
+def _audit_size_findings(vault: Vault) -> list[AuditFinding]:
     findings: list[AuditFinding] = []
     type_counts: dict[str, int] = {}
     for node in vault.nodes:
@@ -950,6 +1029,159 @@ def _audit_findings(vault: Vault) -> list[AuditFinding]:
             )
         )
     return findings
+
+
+# Body mentions: an id in backticks (`pillar-foo`) or an Obsidian wikilink
+# ([[pillar-foo]], [[pillar-foo|alias]], [[pillar-foo#heading]]).
+_BACKTICK_ID_RE = re.compile(r"`([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`")
+_WIKILINK_RE = re.compile(r"\[\[([^\]|#\n]+)(?:[#|][^\]\n]*)?\]\]")
+_FENCED_BLOCK_RE = re.compile(r"^(```|~~~).*?^\1", re.MULTILINE | re.DOTALL)
+
+
+def _audit_lint_findings(
+    vault: Vault, today: date, stale_after_months: float
+) -> list[AuditFinding]:
+    """The wiki-lint checks. Each returns one finding listing the affected
+    nodes, or nothing when the vault is clean on that check."""
+
+    nodes = [n for n in sorted(vault.nodes, key=lambda n: n.id) if n.id]
+    by_id = {n.id: n for n in nodes}
+    inbound: dict[str, list[tuple[str, str]]] = {n.id: [] for n in nodes}
+    linked_pairs: set[frozenset[str]] = set()
+    for node in nodes:
+        for edge in node.edges:
+            if edge.target in inbound:
+                inbound[edge.target].append((node.id, edge.type))
+            linked_pairs.add(frozenset((node.id, edge.target)))
+
+    findings: list[AuditFinding] = []
+
+    def add(severity: str, code: str, message: str, items: list[str]) -> None:
+        if items:
+            findings.append(AuditFinding(severity, code, message.format(n=len(items)), items))
+
+    # 1. Isolated nodes: no edges in or out. Nothing can reach them by a walk.
+    add(
+        "notice",
+        "isolated-node",
+        "{n} node(s) have no edges in or out; link them or retire them.",
+        [n.id for n in nodes if not n.edges and not inbound[n.id]],
+    )
+
+    # 2. Sources nothing derives from: ingested, but no claim rests on them.
+    add(
+        "notice",
+        "unused-source",
+        "{n} source(s) have no inbound derived_from edge; nothing in the vault rests on them yet.",
+        [
+            n.id
+            for n in nodes
+            if n.type == "source" and not any(t == "derived_from" for _, t in inbound[n.id])
+        ],
+    )
+
+    # 3. Claims with no provenance.
+    add(
+        "notice",
+        "no-provenance",
+        "{n} claim node(s) (pillar, decision, pattern, hypothesis, fact) have no "
+        "outbound derived_from edge, so nothing shows where they come from.",
+        [
+            f"{n.id} ({n.type})"
+            for n in nodes
+            if n.type in _CLAIM_TYPES and not any(e.type == "derived_from" for e in n.edges)
+        ],
+    )
+
+    # 4 + 5. Body mentions of node ids: dangling, or present but unlinked.
+    type_prefixes = tuple(f"{name}-" for name in NODE_TYPES)
+    dangling: list[str] = []
+    unlinked: list[str] = []
+    for node in nodes:
+        for mention in sorted(_body_mentions(node.body, type_prefixes)):
+            if mention == node.id:
+                continue
+            if mention not in by_id:
+                dangling.append(f"{node.id} mentions `{mention}`, which is not a node")
+            elif frozenset((node.id, mention)) not in linked_pairs:
+                unlinked.append(f"{node.id} mentions `{mention}` but has no edge to or from it")
+    add(
+        "notice",
+        "dangling-mention",
+        "{n} body mention(s) of a node id that doesn't exist: a missing node or a typo.",
+        dangling,
+    )
+    add(
+        "notice",
+        "unlinked-mention",
+        "{n} body mention(s) of a node with no edge between the two; add a typed edge "
+        "so graph walks and search follow the reference.",
+        unlinked,
+    )
+
+    # 6. Explicit contradictions: kept visible on purpose, never auto-resolved.
+    seen_pairs: set[frozenset[str]] = set()
+    contradictions: list[str] = []
+    for node in nodes:
+        for edge in node.edges:
+            pair = frozenset((node.id, edge.target))
+            if edge.type != "contradicts" or pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            detail = f" ({edge.note})" if edge.note else ""
+            contradictions.append(f"{node.id} contradicts {edge.target}{detail}")
+    add(
+        "info",
+        "open-contradiction",
+        "{n} explicit contradiction(s). Preserved by design; check whether new "
+        "evidence settles any of them.",
+        contradictions,
+    )
+
+    # 7. Due for review: verified_at older than the threshold.
+    due: list[tuple[float, str]] = []
+    for node in nodes:
+        if node.type == "source":
+            continue  # sources are immutable records of what was captured
+        signal = " ".join(str(node.frontmatter.get("staleness_signal") or "").split())
+        if signal.lower().startswith("frozen"):
+            continue
+        verified = _coerce_date(node.frontmatter.get("verified_at"))
+        if verified is None:
+            continue
+        age = _age_in_months(verified, today)
+        if age < stale_after_months:
+            continue
+        line = f"{node.id}: verified {verified.isoformat()} ({age:.0f} months ago)"
+        if signal:
+            line += f"; staleness signal: {signal}"
+        due.append((age, line))
+    due.sort(key=lambda pair: (-pair[0], pair[1]))
+    add(
+        "notice",
+        "review-due",
+        f"{{n}} node(s) last verified more than {stale_after_months:g} months ago; "
+        "check each against its staleness signal and re-verify or update.",
+        [line for _, line in due],
+    )
+
+    return findings
+
+
+def _body_mentions(body: str, type_prefixes: tuple[str, ...]) -> set[str]:
+    """Node ids a body refers to: backticked ids that start with a node-type
+    prefix, and wikilink targets. Fenced code blocks are ignored."""
+
+    text = _FENCED_BLOCK_RE.sub("", body)
+    mentions = {m for m in _BACKTICK_ID_RE.findall(text) if m.startswith(type_prefixes)}
+    for target in _WIKILINK_RE.findall(text):
+        target = target.strip()
+        if target.endswith(".md"):
+            target = target[:-3]
+        target = target.rsplit("/", 1)[-1]
+        if target:
+            mentions.add(target)
+    return mentions
 
 
 # ---------------------------------------------------------------------------

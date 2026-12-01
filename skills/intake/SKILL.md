@@ -98,6 +98,13 @@ cb validate --path <vault>
 
 at the end of the session. If it reports errors, fix them before declaring done. The exit code matters: 0 means clean.
 
+Then record the session in the vault log, one entry per session, listing every node you created or changed:
+
+```
+cb log add --path <vault> --kind intake --title "<sub-mode>: <one-line topic>" \
+  --node <id> --node <id> ... --note "<anything the next session should know>"
+```
+
 You do **not** commit. The user (or their team) decides when to commit. If the vault is a git repo and the user wants you to commit after intake, do it — but ask first, with a structured commit message naming the new node ids.
 
 ## Sub-modes

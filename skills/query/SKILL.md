@@ -32,6 +32,7 @@ Do these first when the skill is invoked:
    cb list-nodes --path <vault> --auto-inject-only
    ```
    This returns every pillar with `auto_inject: true` plus its `applicable_when` string. These are the governing principles of the company. Skim them up front. They will shape your answer even when the user's question is narrow.
+4. **Check what changed recently.** Run `cb log show --path <vault> --limit 5`. A source ingested yesterday or a decision captured last week may matter more than its confidence score suggests; mention it when it bears on the answer.
 
 ## Staged retrieval
 
@@ -147,9 +148,48 @@ A pillar that fires should appear in the answer's citations.
 
 The user may ask several questions in one session. Reuse the loaded pillar set and node summaries — don't re-run `describe-profile` and `list-nodes` per question. Re-run only when the user moves into a new topic area that wasn't in your original candidate set.
 
+## Filing a good answer back
+
+An answer that took real synthesis (a comparison across competitors, a trace of why a decision was made, a gap analysis) is knowledge the vault didn't hold before. Don't let it disappear into chat history. When an answer is worth keeping, **offer** to file it back; write only if the user says yes.
+
+File it as a `note` node in `notes/`, named `note-<kebab-topic>`:
+
+```markdown
+---
+id: note-why-7-day-wear-not-14
+title: "Q&A: Why 7-day pad wear and not 14?"
+type: note
+namespace: <namespace of the main node cited>
+summary: "<one line, 100-200 chars: the answer, not the question>"
+auto_inject: false
+confidence: <the lowest confidence among the load-bearing nodes cited>
+verified_at: <today>
+verified_by: <user handle>
+staleness_signal: "Re-run the query if any cited node changes."
+tags: [query-answer]
+edges:
+  - target: <each node cited in the answer>
+    type: derived_from
+    weight: 0.8
+related: []
+controlled_document: false
+---
+
+# Q&A: Why 7-day pad wear and not 14?
+
+**Question:** <the user's question, verbatim>
+
+<the answer, with its [node-id] citations>
+```
+
+Rules:
+- **Every cited node gets a `derived_from` edge.** That's what lets `cb neighbors <id> --direction in` find this answer later, and what puts it on the review list when its evidence changes.
+- **A note records the answer; it does not make new claims official.** If the answer surfaced a new decision, pillar or contradiction, say so and offer `intake` to capture it as a proper typed node. Don't promote it yourself.
+- Run `cb validate --path <vault>`, then log it: `cb log add --path <vault> --kind query --title "<question>" --node <note-id>`.
+
 ## What this skill does NOT do
 
-- Does not write to the vault's nodes. (The only file `cb search` / `cb neighbors` write is the derived, gitignored `_system/cb-index.sqlite`.) For capturing answers, use `intake`. For ingesting source documents, use `atomize`. For generating planning documents, use `doc-generate`.
+- Does not write to the vault's nodes, except a filed-back answer the user agreed to (above). (`cb search` / `cb neighbors` also write the derived, gitignored `_system/cb-index.sqlite`.) For capturing new knowledge, use `intake`. For ingesting source documents, use `atomize`. For generating planning documents, use `doc-generate`.
 - Does not modify `_system/*.md`.
 - Does not bypass the controlled-document boundary. If asked to draft a controlled record, refuse and explain — company-brain produces planning artifacts only.
 

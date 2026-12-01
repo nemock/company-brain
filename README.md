@@ -143,6 +143,7 @@ cb render          <doc>  [--format ...]     # 21 doc types — MRD, one-pager, 
 cb describe-doc-questions <doc> [--path ...] # JSON question manifest for the for-doc interview
 cb gaps-for-doc    <doc>  --path <vault>     # per-section gap report (complete/partial/empty)
 cb maintain        <subcommand>              # repair | decay | audit | rebuild-index
+cb log             add | show                # the vault log, _system/LOG.md
 cb viewer          [--mode ...]              # D3 HTML graph viewer
 cb install-skills                            # symlink skills into ~/.claude/skills
 cb mcp serve       --path <vault>            # read-only MCP server over stdio
@@ -358,7 +359,7 @@ Single self-contained HTML file. D3 v7 from CDN; the vault data is embedded as a
 
 ### Query from any MCP client
 
-`cb mcp serve` exposes one vault to any MCP client (Claude Desktop, Claude Code, Cursor, Zed, and others) as five read-only tools: `search`, `get_node`, `neighbors`, `list_nodes` and `describe_profile`. The server also hands the client the retrieval protocol (load the governing pillars first, search, walk edges, cite node ids), so a model that has never seen company-brain answers the way the `query` skill does.
+`cb mcp serve` exposes one vault to any MCP client (Claude Desktop, Claude Code, Cursor, Zed, and others) as six read-only tools: `search`, `get_node`, `neighbors`, `list_nodes`, `describe_profile` and `recent_log`. The server also hands the client the retrieval protocol (load the governing pillars first, search, walk edges, cite node ids), so a model that has never seen company-brain answers the way the `query` skill does.
 
 ```bash
 # Claude Code
@@ -390,8 +391,11 @@ The vault is fixed when the server starts: no tool takes a path, and no tool wri
 
 > Validate the vault and auto-fix what you can.
 
+> Run a lint pass: contradictions, orphans, missing entities, stale nodes.
+
 ```bash
-cb maintain audit                                   # read-only health summary
+cb maintain audit                                   # read-only health summary + lint checks
+cb maintain audit --json                            # full finding lists, for agents
 cb maintain repair                                  # auto-fix + INDEX.md regen
 cb maintain repair --dry-run                        # preview without writing
 cb maintain decay                                   # half-life decay on fact snapshots
@@ -401,6 +405,18 @@ cb validate --fix                                   # validate after auto-repair
 ```
 
 Confidence decay is per-metric: facts tied to a `low`-volatility metric have a 24-month half-life, `medium` is 6 months, `high` is 1 month. The original confidence is preserved as `confidence_original` so re-running is idempotent.
+
+The audit's lint checks list the nodes involved: isolated nodes (no edges at all), sources nothing derives from, claims with no `derived_from`, body mentions of node ids that don't exist or have no edge, explicit contradictions, and nodes whose `verified_at` is older than `--stale-after-months` (default 6). The `maintain` skill adds what code can't judge: implicit contradictions and entities mentioned often enough to deserve their own node. It proposes fixes; you approve them.
+
+#### The vault log
+
+`_system/LOG.md` is an append-only record of what happened to the vault and when: ingests, intake sessions, answers filed back from `query`, lint passes, repairs, decay runs. The skills write to it at the end of each session; `repair` and `decay` write their own entries when they change a node. It's committed with the vault, and each entry starts with a parseable line (`## [2026-12-01] ingest | Q3 board deck`). The vault's `.gitattributes` union-merges it, so teammates appending on different branches never get a merge conflict.
+
+```bash
+cb log show                                         # 10 most recent entries
+cb log show --kind ingest --limit 20
+cb log add --kind decision --title "Board approved EU-first launch" --node decision-012-eu-first
+```
 
 ### Inspection and schema
 

@@ -178,4 +178,11 @@ cb validate --path <vault>
 
 at the end. Report errors. If there are unresolved edge targets (the validator will list them), surface them — they're usually places where the user needs to confirm follow-up captures.
 
+Then record the ingest in the vault log, one entry per source document, listing the source node and every derived node:
+
+```
+cb log add --path <vault> --kind ingest --title "<source document title>" \
+  --node <source-id> --node <derived-id> ... --note "<contradictions found, gaps, follow-ups>"
+```
+
 You do not commit. The user (or their team) decides when to commit.
