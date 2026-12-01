@@ -11,9 +11,10 @@ the ``app`` Typer instance below as they land per the roadmap:
   - cb list-nodes        (v0.3.0 — implemented)
   - cb get-node          (v0.3.0 — implemented)
   - cb render <doc>      (v0.3.0 — implemented)
-  - cb viewer            (v0.4.0)
-  - cb index / search / neighbors  (unreleased — SQLite FTS5 search + graph walk)
-  - cb mcp serve         (unreleased — read-only stdio MCP server)
+  - cb viewer            (v0.4.0 — implemented)
+  - cb index / search / neighbors  (v1.0.0 — SQLite FTS5 search + graph walk)
+  - cb mcp serve         (v1.0.0 — read-only stdio MCP server)
+  - cb log add / show    (v1.0.0 — the vault log)
   - cb fetch <url>       (v1.x)
   - cb intake-510k <K>   (v1.x)
   - cb prune-snapshots   (v1.x)
@@ -68,6 +69,7 @@ from .render import (
     render_scaffold,
 )
 from .scaffold import ProfileNotFoundError, scaffold as scaffold_vault
+from .temporal import current_view
 from .schema import PROFILE_SPECS
 from .validator import VaultNotFoundError, summarize, validate
 from .vault import load_vault
@@ -80,8 +82,7 @@ app = typer.Typer(
     name="cb",
     help=(
         "company-brain — AI-native company knowledge graph.\n\n"
-        "Pre-1.0, under active development. Run `cb --help` to see the "
-        "subcommands that have landed so far."
+        "Run `cb <command> --help` for details on any subcommand."
     ),
     no_args_is_help=False,
     add_completion=False,
@@ -91,7 +92,7 @@ app = typer.Typer(
 
 _BANNER = f"""company-brain {__version__}
 
-Pre-1.0, under active development. Run `cb --help` to see available subcommands.
+Run `cb --help` to see available subcommands.
 
 See:
   https://github.com/nemock/company-brain
@@ -1061,7 +1062,9 @@ def gaps_for_doc_command(
         raise typer.Exit(code=2) from exc
 
     manifest = filter_for_profile(manifest, vault.profile_name)
-    gaps = compute_gaps(manifest, vault)
+    # Count only current nodes: renders leave superseded and ended ones out,
+    # so a section they alone would fill is a gap.
+    gaps = compute_gaps(manifest, current_view(vault))
     typer.echo(to_json(gaps_to_dict(gaps)))
 
 

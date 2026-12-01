@@ -244,7 +244,7 @@ Every node in the `risk/` tree and the `indications-for-use/` folder carries `co
 
 ### Edges
 
-v1 inherits the IB edge set: `related_to`, `depends_on`, `derived_from`, `contradicts`, `supports`, `part_of`, `preceded_by`, `followed_by`, `authored_by`, `tagged_with`.
+v1 inherits the IB edge set: `related_to`, `depends_on`, `derived_from`, `contradicts`, `supports`, `part_of`, `preceded_by`, `followed_by`, `authored_by`, `tagged_with`. v1.0.0 adds `supersedes` / `superseded_by` for knowledge that changes over time (with optional `valid_from` / `valid_until` base fields); see [docs/schema.md → Change over time](docs/schema.md#change-over-time).
 
 **Predicate relationships are first-class edges**, not just frontmatter lists. A `regulatory-clearance` node uses `preceded_by` to link to its declared predicate clearance(s).
 
@@ -536,6 +536,7 @@ A company's planning knowledge is more valuable when it can be shared, reviewed,
 - Team members clone the vault repo to their own machines. With **just git + a markdown viewer**, they can read all node content, browse with Obsidian, and see the latest generated `exports/`. With the company-brain skills installed, they can also contribute — `intake`, `atomize`, `doc-generate`, etc.
 - Skills emit structured commit messages so the git history doubles as a knowledge-graph audit trail ("added founder-vision source `source-vision-saunders-2026`", "regenerated MRD", "updated competitor `competitor-cardiotrace-inc` IFU history").
 - Multi-user editing is via standard PR / merge-request workflows on the chosen host. Two people editing the same pillar produces a merge conflict; resolution is the same as for any other markdown conflict.
+- v1.0.0: the vault log `_system/LOG.md` is committed and union-merged through a scaffolded `.gitattributes`, so log entries never conflict; the search index `_system/cb-index.sqlite` is gitignored and rebuilt locally. The working guide is [docs/vault-as-git-repository.md](docs/vault-as-git-repository.md).
 
 ### What we deliberately do not build
 

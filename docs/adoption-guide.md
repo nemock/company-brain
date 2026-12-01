@@ -10,7 +10,7 @@ You need [uv](https://docs.astral.sh/uv/) (Python package and tool manager) and 
 
 ```bash
 uv tool install git+https://github.com/nemock/company-brain
-cb --version            # → 0.5.0 (or later)
+cb --version            # → 1.0.0 (or later)
 cb install-skills       # symlinks the seven skills into ~/.claude/skills/
 ```
 
@@ -70,9 +70,10 @@ cb maintain repair                     # auto-fix what can be fixed
 
 > What are our pricing principles?
 
-The `query` skill loads auto-injecting pillars first, then walks typed edges to assemble a cited answer. Direct CLI access:
+The `query` skill loads auto-injecting pillars first, searches for candidates, then walks typed edges to assemble a cited answer. Direct CLI access:
 
 ```bash
+cb search "pricing"                    # ranked full-text search
 cb list-nodes --auto-inject-only       # all governing pillars
 cb list-nodes --type decision
 cb get-node decision-001-online-only   # one node + edges both directions
@@ -106,14 +107,15 @@ git remote add origin <your-git-host>:your-org/acme-vault.git
 git push -u origin main
 ```
 
-Teammates clone the repo. Without company-brain installed they can still browse the vault in Obsidian or any markdown viewer and read the latest `exports/MRD.md`. With company-brain installed, they can `intake` and `atomize` from their own machine and push back.
+Teammates clone the repo. Without company-brain installed they can still browse the vault in Obsidian or any markdown viewer and read the latest `exports/MRD.md`. With company-brain installed, they can `intake` and `atomize` from their own machine and push back. [Vault as a git repository](vault-as-git-repository.md) covers the team workflow.
 
 ## 9. Periodic maintenance
 
 ```bash
+cb maintain audit                      # health report and lint findings
 cb maintain repair                     # auto-fix missing inverse edges, etc.
 cb maintain decay                      # apply confidence decay to fact snapshots
-cb maintain rebuild-index              # regenerate _system/INDEX.md
+cb log show                            # what changed recently
 ```
 
 Run after intake sessions or before publishing a refreshed MRD.
@@ -121,5 +123,7 @@ Run after intake sessions or before publishing a refreshed MRD.
 ## Done
 
 If `cb validate` exits clean and `cb render mrd` produced a document with your captured pillars cited inline, you have a working vault and the onboarding success criterion is met.
+
+From here, the [user guide](user-guide.md) covers running the vault week to week: capturing changes without losing history, searching, keeping it healthy, and querying it from other AI tools.
 
 For the full document menu (21 doc types — MRD, one-pager, PID, SRD/SRS/HRS, sales battle card, etc.) see [`skills/doc-generate/SKILL.md`](../skills/doc-generate/SKILL.md). For the schema itself see [`docs/schema.md`](schema.md). For the profile mechanism in detail see [`docs/profiles.md`](profiles.md).

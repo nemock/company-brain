@@ -1086,6 +1086,9 @@ def _audit_size_findings(vault: Vault) -> list[AuditFinding]:
 _BACKTICK_ID_RE = re.compile(r"`([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`")
 _WIKILINK_RE = re.compile(r"\[\[([^\]|#\n]+)(?:[#|][^\]\n]*)?\]\]")
 _FENCED_BLOCK_RE = re.compile(r"^(```|~~~).*?^\1", re.MULTILINE | re.DOTALL)
+# A markdown link to a local .md file: [label](../decisions/decision-002-x.md).
+# The target names the node; the label is display text, often shorthand.
+_MD_LINK_RE = re.compile(r"\[([^\]\n]*)\]\(([^)\s]+?\.md)(?:#[^)\s]*)?\)")
 
 
 def _audit_lint_findings(
@@ -1248,11 +1251,22 @@ def _audit_lint_findings(
 
 
 def _body_mentions(body: str, type_prefixes: tuple[str, ...]) -> set[str]:
-    """Node ids a body refers to: backticked ids that start with a node-type
-    prefix, and wikilink targets. Fenced code blocks are ignored."""
+    """Node ids a body refers to: markdown links to local ``.md`` files (by
+    the target's filename, ignoring the label), wikilink targets, and
+    backticked ids that start with a node-type prefix. Fenced code blocks
+    are ignored."""
 
     text = _FENCED_BLOCK_RE.sub("", body)
-    mentions = {m for m in _BACKTICK_ID_RE.findall(text) if m.startswith(type_prefixes)}
+    mentions: set[str] = set()
+
+    def link_target(match: re.Match[str]) -> str:
+        target = match.group(2)
+        if "://" not in target:
+            mentions.add(target.rsplit("/", 1)[-1][:-3])
+        return ""  # drop the link so its label isn't read as a mention
+
+    text = _MD_LINK_RE.sub(link_target, text)
+    mentions |= {m for m in _BACKTICK_ID_RE.findall(text) if m.startswith(type_prefixes)}
     for target in _WIKILINK_RE.findall(text):
         target = target.strip()
         if target.endswith(".md"):

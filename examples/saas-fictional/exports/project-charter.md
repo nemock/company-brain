@@ -34,4 +34,4 @@ _[Adopters: how will we know this project succeeded? Reference metric nodes when
 
 ---
 
-_company-brain v0.8.1 · project-charter scaffold generated 2026-06-01 from vault at `/Volumes/Casima/claudeCode/CompanyWiki/company-brain/examples/saas-fictional`._
+_company-brain v1.0.0 · project-charter scaffold generated 2026-12-01 from vault at `/Volumes/Casima/claudeCode/CompanyWiki/company-brain/examples/saas-fictional`._

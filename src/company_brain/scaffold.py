@@ -708,7 +708,7 @@ def _render_vault_readme(profile: Profile, today: date) -> str:
     is_meddev = profile.name == "medical-device"
 
     layout_rows = [
-        "| `_system/` | Schema reference docs (rendered from the schema package). `INDEX.md` is gitignored and rebuilt on demand. |",
+        "| `_system/` | Schema reference docs (rendered from the schema package), plus `LOG.md`, the committed history of what was added and changed. `INDEX.md` and `cb-index.sqlite` (the search index) are gitignored and rebuilt on demand. |",
         "| `_branding/` | Logos, brand colors, fonts, optional doc templates. |",
         "| `_attachments/` | Binary captures: screenshots, PDFs, raw HTML. Referenced by source nodes. |",
         "| `exports/` | Generated documents (MRD, PID, etc.) and the visualizer HTML. |",
@@ -815,9 +815,9 @@ These work in any Claude Code conversation with company-brain installed. The ski
 | [`vault-architect`](https://github.com/nemock/company-brain/blob/main/skills/vault-architect/SKILL.md) | Scaffold a new vault (`cb scaffold`). Runs once per company. |
 | [`intake`](https://github.com/nemock/company-brain/blob/main/skills/intake/SKILL.md) | Conversational capture into typed nodes. Sub-modes: {intake_sub_modes}. |
 | [`atomize`](https://github.com/nemock/company-brain/blob/main/skills/atomize/SKILL.md) | Ingest existing docs (markdown, Word, PDF, transcripts, image screenshots) into typed nodes with provenance. |
-| [`query`](https://github.com/nemock/company-brain/blob/main/skills/query/SKILL.md) | Answer questions against the graph. Auto-injects pillars, walks typed edges, cites node ids, flags vision-vs-evidence and staleness. |
+| [`query`](https://github.com/nemock/company-brain/blob/main/skills/query/SKILL.md) | Answer questions against the graph. Auto-injects pillars, searches, walks typed edges, cites node ids, flags vision-vs-evidence, staleness and superseded nodes. Can file a good answer back as a note. |
 | [`doc-generate`](https://github.com/nemock/company-brain/blob/main/skills/doc-generate/SKILL.md) | Render planning documents from the graph. Ships full **MRD** (md / html / docx) and **one-pager** (md / html), plus 19 scaffolds (PID, business plan, sales battle card, SRD/SRS/HRS, decision log, risk brainstorm, etc.). |
-| [`maintain`](https://github.com/nemock/company-brain/blob/main/skills/maintain/SKILL.md) | Audit and repair the vault. `cb maintain repair` (auto-fix filename-id, missing inverse edges, controlled_document flag; regen `_system/INDEX.md`; regen the auto-section in this README). `cb maintain decay` (half-life confidence decay on fact snapshots). |
+| [`maintain`](https://github.com/nemock/company-brain/blob/main/skills/maintain/SKILL.md) | Audit and repair the vault. `cb maintain repair` (auto-fix filename-id, missing inverse edges, controlled_document flag; regen `_system/INDEX.md`; regen the auto-section in this README). `cb maintain decay` (half-life confidence decay on fact snapshots). `cb maintain audit` (health check plus lint: orphans, missing provenance, broken mentions, outdated dependencies, nodes due for review). |
 | [`visualize`](https://github.com/nemock/company-brain/blob/main/skills/visualize/SKILL.md) | D3 interactive HTML viewer (`cb viewer`). Modes: `graph` (default), `ifu-chain` (medical-device), `predicate-tree` (medical-device). |
 
 ## The CLI
@@ -832,9 +832,13 @@ cb describe-node   <type>                    # JSON description of one node type
 cb extract         <file.docx|file.pdf>      # text extraction for atomize
 cb list-nodes      [filters]                 # JSON summary of nodes (for query)
 cb get-node        <id>                      # JSON node + inbound/outbound edges
+cb search          "<query>" [filters]       # ranked full-text search, JSON
+cb neighbors       <id> [--depth N]          # multi-hop typed-edge walk, JSON
 cb render          <doc>  [--format ...]     # 21 doc types — MRD, one-pager, 19 scaffolds
 cb maintain        <subcommand>              # repair | decay | audit | rebuild-index | rebuild-readme
+cb log             add | show                # the vault log, _system/LOG.md
 cb viewer          [--mode ...]              # D3 HTML graph viewer
+cb mcp serve       --path <vault>            # read-only MCP server for other AI tools
 cb install-skills                            # symlink skills into ~/.claude/skills
 ```
 
@@ -880,14 +884,20 @@ cb extract ~/Downloads/intro-deck.pdf       # text only, for inspection
 
 > Who are our competitors?
 
-The query skill loads the auto-injecting pillars first (so its answers are governed by the company's principles), then walks typed edges to find evidence. Every load-bearing claim cites a node id.
+The query skill loads the auto-injecting pillars first (so its answers are governed by the company's principles), searches for candidates, then walks typed edges to find evidence. Every load-bearing claim cites a node id.
 
 ```bash
+cb search "pricing"                                 # ranked hits with snippets
+cb search "pricing" --as-of 2026-03-01 --current-only   # what held on that date
+cb neighbors <some-node-id> --depth 2               # everything within two hops
 cb list-nodes --auto-inject-only                    # all governing pillars
 cb list-nodes --type competitor
-cb list-nodes --type decision
 cb get-node <some-node-id>                          # full node + edges both ways
 ```
+
+When something changes, capture the new version as a new node with a `valid_from` date and a `supersedes` edge to the old one; don't edit the old one. Search marks every node `current: true|false`, and generated documents use only what was current on their own date.
+
+To query this vault from Claude Desktop, Cursor or another MCP client, register `cb mcp serve --path <absolute path to this vault>` as an MCP server. It's read-only.
 
 ### Generate documents (doc-generate)
 
@@ -924,13 +934,14 @@ Single self-contained HTML file. D3 v7 from CDN; vault data embedded as JSON. Ho
 ### Maintain the vault
 
 ```bash
-cb maintain audit                                   # read-only health summary
+cb maintain audit                                   # read-only health summary + lint checks
 cb maintain repair                                  # auto-fix + INDEX.md regen + README auto-section regen
 cb maintain repair --dry-run                        # preview without writing
 cb maintain decay                                   # half-life decay on fact snapshots
 cb maintain rebuild-index                           # regenerate _system/INDEX.md only
 cb maintain rebuild-readme                          # regenerate the README auto-section only
 cb validate --fix                                   # validate after auto-repair
+cb log show                                         # recent history of this vault
 ```
 
 ### Inspection and schema
@@ -945,7 +956,7 @@ cb describe-node <type>                             # node-type spec
 Drop files under `_branding/`:
 
 - `colors.yaml` — overrides primary, secondary, accent, text, background, muted, font_family_headings, font_family_body. CSS variables in the generated HTML pick them up.
-- `logo.png` / `logo.jpg` / `logo.svg` — picked up if present (full embed in HTML/docx lands in a later milestone).
+- `logo.png` / `logo.jpg` / `logo.svg` — embedded at the top of every HTML and docx render when present.
 - `templates/<doc>.md.j2` — override the bundled template for any of the 21 doc types (e.g. `mrd.md.j2`, `business-plan.md.j2`, `sales-battle-card.md.j2`).
 - `templates/html-wrapper.html.j2` — override the bundled HTML page chrome.
 
@@ -963,7 +974,8 @@ This vault is a **planning** layer. It is not a controlled documentation system.
 
 - `cb validate` — check the vault for schema issues.
 - `cb maintain repair` — auto-fix issues, regenerate `_system/INDEX.md`, and refresh the auto-section of this README.
-- `cb scaffold --force` — regenerate `_system/*.md`, `_branding/` starters, and this README after a company-brain upgrade. **Hand edits to this README outside the auto-markers are preserved by `cb maintain repair` but are overwritten by `cb scaffold --force`.**
+- `cb scaffold --force` — regenerate `_system/*.md` and the auto-section of this README after a company-brain upgrade. Hand edits to this README outside the auto-markers survive both `cb maintain repair` and `cb scaffold --force`; neither rewrites them. (`_branding/` starters are only reset with `--force --reset-branding`.)
+- `cb log show` — what was added and changed recently, from `_system/LOG.md`.
 """
 
 

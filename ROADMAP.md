@@ -131,7 +131,9 @@ Dates can be layered on later once the project owner has a sense of velocity. Or
 
 ## v1.0.0 — Release tag and announcement
 
-**Included:**
+**Status:** release content complete 2026-12-01; tag and announcement pending. A best-practices review against current company-brain and LLM-wiki designs pulled four items into this release ahead of the tag: full-text search and multi-hop graph walks (`cb search`, `cb neighbors`), a read-only MCP server (`cb mcp serve`, pulled forward from v2), lint checks in `cb maintain audit` plus the vault log (`_system/LOG.md`), and validity dates with `supersedes` edges. Also shipped: [docs/user-guide.md](docs/user-guide.md) and [docs/vault-as-git-repository.md](docs/vault-as-git-repository.md), the onboarding and git docs PRD §19 lists as v1 criteria. See [CHANGELOG](CHANGELOG.md) [1.0.0].
+
+**Release mechanics:**
 - Tag `v1.0.0` on `github.com/nemock/company-brain` (the repo has been public since v0.1.0; this is the release moment, not the publication moment).
 - Public announcement (channel TBD — likely a short post on the project owner's blog or LinkedIn, possibly Show HN, possibly the AI Impact Skool community).
 - Two-week listening window before starting v1.x work — early-adopter feedback shapes priorities.
@@ -186,7 +188,7 @@ The features held back because v1 didn't need them and they would have widened t
 - Headless-browser fetcher for users who haven't installed chrome-devtools-mcp.
 
 **Ecosystem:**
-- ~~Optional MCP server exposing the vault as a queryable resource for other agents (Claude Code, Cursor, etc.).~~ Pulled forward ahead of v1.0 (2026-12-01): `cb mcp serve`, read-only stdio server, alongside `cb search` / `cb neighbors`. See CHANGELOG [Unreleased]. Remaining v2 scope: write tools (capture via MCP), if adopters ask.
+- ~~Optional MCP server exposing the vault as a queryable resource for other agents (Claude Code, Cursor, etc.).~~ Pulled forward into v1.0.0 (2026-12-01): `cb mcp serve`, read-only stdio server, alongside `cb search` / `cb neighbors`. See CHANGELOG [1.0.0]. Remaining v2 scope: write tools (capture via MCP), if adopters ask.
 
 **Probably not needed (revisit only on adopter demand):**
 - Confluence / Notion / Obsidian Sync export adapters. The git-push delivery model (GitHub / GitLab / Bitbucket / on-prem) covers the "publish into existing tooling" use case for most teams without a dedicated adapter.

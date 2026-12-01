@@ -1,6 +1,6 @@
 # Edge Types
 
-v1 inherits the Infinite Brain edge set unchanged. This file is rendered from the schema package; do not edit by hand.
+v1 inherits the Infinite Brain edge set and adds `supersedes` / `superseded_by`. This file is rendered from the schema package; do not edit by hand.
 
 ## Edge frontmatter shape
 
@@ -31,5 +31,7 @@ edges:
 | `part_of` | no | — | 0.8 | A belongs to a larger pillar, playbook, or concept. In v2, quantity edge metadata extends this for BOM modeling. |
 | `preceded_by` | no | `followed_by` | 0.8 | A came after B in time or sequence. Used for IFU history chains (later IFU preceded_by earlier IFU) and predicate device chains (clearance preceded_by its predicate). |
 | `followed_by` | no | `preceded_by` | 0.8 | A came before B in time or sequence. Inverse of preceded_by. The maintainer auto-fills this when preceded_by is set. |
+| `supersedes` | no | `superseded_by` | 0.9 | A replaces B as the current truth: a newer fact, a revised decision, an updated competitor profile. B stays in the vault as history and stops counting as current from A's valid_from (or at once, if A has none). Unlike preceded_by, which orders versions that each stay true for their own period, supersedes retires B. |
+| `superseded_by` | no | `supersedes` | 0.9 | B was replaced by A. Inverse of supersedes. The maintainer auto-fills this when supersedes is set. |
 | `authored_by` | no | — | 0.6 | A was authored by B. Used when people are modeled as nodes. |
 | `tagged_with` | no | — | 0.4 | A is tagged with B. Use only if tags are modeled as nodes; otherwise use the tags frontmatter field. |

@@ -1,0 +1,4 @@
+# company-brain vault-level .gitattributes
+# The vault log is append-only. Git's built-in union merge keeps both
+# branches' new entries instead of raising a conflict at the end of the file.
+_system/LOG.md merge=union

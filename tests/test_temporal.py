@@ -392,6 +392,24 @@ def test_mrd_uses_the_pillar_current_on_its_date(meddev_with_reversal: Path) -> 
     assert OLD_PILLAR_TITLE in before and NEW_PILLAR_TITLE not in before
 
 
+def test_gaps_for_doc_ignores_superseded_nodes(tmp_path: Path) -> None:
+    # Gap reports must count what a render would use: once a pillar is
+    # superseded, the report cites its successor, never the old one.
+    v = scaffold(tmp_path / "v", "default", today=TODAY, init_git=False).vault_path
+    write_node(v, "source-a", "source", source_kind="market-data")
+    write_node(v, "pillar-old", "pillar", edges=[edge("source-a", "derived_from")])
+    before = runner.invoke(app, ["gaps-for-doc", "mrd", "--path", str(v)])
+    write_node(
+        v, "pillar-new", "pillar",
+        edges=[edge("source-a", "derived_from"), edge("pillar-old", "supersedes")],
+    )
+    after = runner.invoke(app, ["gaps-for-doc", "mrd", "--path", str(v)])
+    assert before.exit_code == after.exit_code == 0, after.output
+    assert '"pillar-old"' in before.output
+    assert '"pillar-old"' not in after.output
+    assert '"pillar-new"' in after.output
+
+
 def test_every_document_renders_with_superseded_nodes(meddev_with_reversal: Path) -> None:
     one_pager = render_one_pager(meddev_with_reversal, generation_date=TODAY, write=False).content
     assert OLD_PILLAR_TITLE not in one_pager

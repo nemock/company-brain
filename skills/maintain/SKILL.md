@@ -67,7 +67,7 @@ Plus the mechanical lint checks. Each lists the nodes involved:
 - `isolated-node` (notice) — no edges in or out. No graph walk can reach it. Link it or retire it.
 - `unused-source` (notice) — a source nothing `derived_from`s. Ingested, but no claim rests on it yet: either the atomize pass stopped early or the source isn't worth keeping.
 - `no-provenance` (notice) — a pillar, decision, pattern, hypothesis or fact with no outbound `derived_from`. Nothing shows where the claim comes from.
-- `dangling-mention` (notice) — the body mentions a node id (in backticks, or an `[[wikilink]]`) that doesn't exist. A typo, or a node that should be captured.
+- `dangling-mention` (notice) — the body refers to a node that doesn't exist: a markdown link to a local `.md` file (judged by its target, so a shorthand label like ``[`decision-002`](../decisions/decision-002-x.md)`` is fine), an `[[wikilink]]`, or a backticked id. A typo, or a node that should be captured.
 - `unlinked-mention` (notice) — the body mentions a real node but there's no edge between the two in either direction. Add the typed edge so search and graph walks follow the reference.
 - `open-contradiction` (info) — every explicit `contradicts` pair. Preserved by design; listed so they get re-checked against new evidence, never auto-resolved.
 - `review-due` (notice) — `verified_at` older than `--stale-after-months` (default 6), oldest first, with the node's `staleness_signal`. Sources are skipped (immutable records). A `staleness_signal` starting with "Frozen" opts a node out (historical IFUs, past clearances). Superseded and ended nodes are skipped too: they're history.

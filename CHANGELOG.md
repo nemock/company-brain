@@ -4,9 +4,11 @@ All notable changes to company-brain. Format follows [Keep a Changelog](https://
 
 The schema is data; profile / node-type / edge-type additions are minor-version-breaking only if they require existing vaults to change. Additions that older vaults can ignore are non-breaking.
 
-## [Unreleased]
+## [1.0.0] — 2026-12-01
 
-Search, graph index, an MCP server, lint checks, a vault log, and change over time. Until now the `query` skill found candidates only by reading node summaries from `cb list-nodes`, which stops scaling at a few hundred nodes and can't find a node by what its body says. This adds a derived SQLite index with full-text search and multi-hop edge walks. The markdown files stay the source of truth; the index is disposable.
+The 1.0 release. A review of how current company-brain and LLM-wiki systems are built found four gaps, and this release closes them. Search: until now the `query` skill found candidates only by reading node summaries, which stops working at a few hundred nodes and can't find a node by what its body says. Reach: only a Claude Code session sitting in the vault folder could query it. Upkeep: the audit couldn't see orphaned nodes, unsourced claims or broken links, and nothing recorded what changed when. Time: a changed fact could only be overwritten, losing what the company believed before. The markdown files remain the source of truth throughout; every new index is derived and disposable, and no existing node has to change.
+
+Semver from here: a vault that validates on 1.0 keeps validating on every 1.x release.
 
 ### Added
 
@@ -16,7 +18,7 @@ Search, graph index, an MCP server, lint checks, a vault log, and change over ti
 - **`cb index`** — force a rebuild and print stats. Rarely needed.
 - **`cb mcp serve --path <vault>`** ([`src/company_brain/mcp_server.py`](src/company_brain/mcp_server.py)) — a read-only MCP server over stdio, so Claude Desktop, Claude Code, Cursor and other MCP clients can query a vault without a shell. Tools: `search`, `get_node`, `neighbors`, `list_nodes`, `describe_profile`, `recent_log`, all annotated read-only. The `initialize` response carries the retrieval protocol as server instructions (pillars first, search, walk edges, cite node ids, flag low confidence and staleness). The vault is fixed at startup and no tool accepts a path. Implemented on the standard library (newline-delimited JSON-RPC 2.0; `initialize`, `ping`, `tools/list`, `tools/call`; protocol revisions 2024-11-05 through 2025-11-25), so no new dependency. Bad arguments are JSON-RPC errors; a tool that runs but can't answer (unknown id, stopword-only query) returns `isError: true` so the model can correct itself. Verified end to end with a headless Claude Code session. Pulled forward from the v2 roadmap.
 - **`vault.iter_node_files`** — the node-file walker, now public so the index can fingerprint without parsing.
-- **Lint checks in `cb maintain audit`** ([`src/company_brain/maintain.py`](src/company_brain/maintain.py)) — seven new findings, each listing the nodes involved: `isolated-node`, `unused-source`, `no-provenance` (pillar/decision/pattern/hypothesis/fact without `derived_from`), `dangling-mention` and `unlinked-mention` (backticked ids and `[[wikilinks]]` in bodies, fenced code ignored), `open-contradiction`, and `review-due` (`verified_at` older than `--stale-after-months`, default 6; sources and nodes whose `staleness_signal` starts "Frozen" are skipped). New flags: `--json`, `--today`, `--stale-after-months`, `--max-items`. `AuditFinding` gains an `items` list. Run against the bundled examples, the checks surface real gaps, e.g. `saas-fictional` bodies cite `decision-002` / `decision-003`, which aren't node ids.
+- **Lint checks in `cb maintain audit`** ([`src/company_brain/maintain.py`](src/company_brain/maintain.py)) — seven new findings, each listing the nodes involved: `isolated-node`, `unused-source`, `no-provenance` (pillar/decision/pattern/hypothesis/fact without `derived_from`), `dangling-mention` and `unlinked-mention` (markdown links to local `.md` files, resolved by target rather than label; `[[wikilinks]]`; backticked ids; fenced code ignored), `open-contradiction`, and `review-due` (`verified_at` older than `--stale-after-months`, default 6; sources and nodes whose `staleness_signal` starts "Frozen" are skipped). New flags: `--json`, `--today`, `--stale-after-months`, `--max-items`. `AuditFinding` gains an `items` list. Run against the bundled examples, the checks surface real gaps: `saas-fictional` bodies link to decisions and pillars that have no matching edge.
 - **The vault log, `_system/LOG.md`** ([`src/company_brain/vault_log.py`](src/company_brain/vault_log.py)) — append-only, committed, one parseable heading per entry (`## [2026-12-01] ingest | Q3 board deck`) plus optional `Nodes:` line and note. `cb log add` / `cb log show` (`--kind`, `--limit`, `--json`). `cb maintain repair` and `decay` append an entry when they change a node (dry runs and no-op re-runs don't). The index fingerprint ignores the log, so logging never forces a search-index rebuild.
 - **Vault `.gitattributes`** — `cb scaffold` writes `_system/LOG.md merge=union`, so log entries appended on two branches merge without a conflict (tested against real git). Additive: an existing `.gitattributes` gets the one rule appended and is otherwise untouched; existing vaults pick it up on their next `cb scaffold --force`.
 - **Change over time** ([`src/company_brain/temporal.py`](src/company_brain/temporal.py), [docs/schema.md → Change over time](docs/schema.md#change-over-time)) — optional `valid_from` / `valid_until` base fields and a `supersedes` / `superseded_by` edge pair (declared inverses). A node is valid on date D when inside its window and not superseded with effect on or before D (the successor's `valid_from`, or at once). One rule, applied everywhere:
@@ -32,13 +34,34 @@ Search, graph index, an MCP server, lint checks, a vault log, and change over ti
 - **`query` skill** — Stage B now starts with `cb search` and falls back to `cb list-nodes` for type-shaped questions; Stage D documents `cb neighbors` for multi-hop walks. Checks `cb log show` before answering. New "Filing a good answer back" section: with the user's OK, a synthesized answer becomes a `note` node (`tags: [query-answer]`) with a `derived_from` edge to every node it cites, then a `query` log entry.
 - **`maintain` skill** — documents the lint checks and adds a judgment-based lint pass for what code can't find (implicit contradictions, entities mentioned often with no node of their own). Proposes fixes, writes only on approval, logs the pass.
 - **`intake` and `atomize` skills** — end each session with a `cb log add` entry listing the nodes created. When new information replaces a node, they write a new node with `valid_from` and a `supersedes` edge instead of editing the old one; atomize uses `contradicts` when neither claim is clearly newer.
-- **Edge set** — 12 types (was 10). Example vaults' committed `_system/EDGE-TYPES.md` / `FRONTMATTER-SCHEMA.md` are not regenerated here; `cb scaffold --force` refreshes them in any vault.
+- **Edge set** — 12 types (was 10).
 - **`cb maintain audit`** — prints each finding's node list (capped by `--max-items`).
+- **`cb gaps-for-doc`** — counts only nodes current today, matching what `cb render` will use; a section only a superseded node would fill is reported as a gap.
+- **Scaffolded vault README** — documents search, `--as-of`, superseding, the MCP server, the lint checks and the log; drops the stale note that logo embedding was still to come; corrects the claim that `cb scaffold --force` overwrites hand edits (it hasn't since v0.6.0).
+- **Version 1.0.0**; PyPI classifier `Development Status :: 4 - Beta` (was `2 - Pre-Alpha`); the pre-1.0 banner is gone from the README and `cb`.
+- **Example vaults** — `_system/*.md`, `.gitignore`, `.gitattributes` and README refreshed from the 1.0 scaffold (original 2026-05-25 scaffold date kept); all 48 committed exports regenerated at 2026-12-01. Only the footer line changed in each export, which confirms the release leaves existing document content alone.
 - **Vault `.gitignore` managed block** — ignores `_system/cb-index.sqlite*` and its temp files. Existing vaults pick this up on `cb scaffold --force`; until then, add the two lines by hand or leave the file untracked.
+
+### Fixed
+
+- **Package build.** `pyproject.toml` force-included `templates/` and `intake/manifests/`, which already ship inside the `src/company_brain` package. Current hatchling rejects the duplicate wheel entries, so `uv build` and the README's `uv tool install git+...` failed (v0.8.1 fails the same way today). The force-include table is gone; the wheel carries all 25 templates and manifests, confirmed by installing the built wheel into a clean venv and rendering an MRD and a scaffold from it.
+- **Audit mention detection** reads a markdown link to a local `.md` file by its target, so a link labelled with a shorthand id (``[`decision-002`](../decisions/decision-002-x.md)``) no longer counts as a dangling mention.
+
+### Documentation
+
+- **[docs/user-guide.md](docs/user-guide.md)** (new) — running a vault after the first day: how a vault thinks, capture, questions, change over time, documents, upkeep, teams, troubleshooting, command reference.
+- **[docs/vault-as-git-repository.md](docs/vault-as-git-repository.md)** (new) — promised by the PRD, the ROADMAP and every scaffolded `.gitignore` since v0.1.0, and missing until now. What's committed and why, team workflow, why the log union-merges, upgrading a shared vault.
+- **README, adoption guide, schema doc, PRD, ROADMAP, skills** — updated for 1.0.
+
+### Migration
+
+- **Existing vaults: no node changes required.** Run `cb scaffold --force` once after upgrading to refresh `_system/*.md`, add the search index to the `.gitignore` managed block, add `.gitattributes`, and refresh the README auto-section. Review the diff and commit it as its own change.
+- **The vault README's hand-written part isn't rewritten** by `--force`, so a vault scaffolded before 1.0 keeps its old command reference there. Compare with a fresh `cb scaffold` in a scratch folder if you want the new text.
+- **MCP:** register each vault with `claude mcp add <name> -- cb mcp serve --path <abs-path>` or the JSON equivalent in other clients.
 
 ### Tests
 
-557 passing (was 418 in v0.8.1; +139 new across [`tests/test_index.py`](tests/test_index.py), [`tests/test_mcp_server.py`](tests/test_mcp_server.py), [`tests/test_lint_and_log.py`](tests/test_lint_and_log.py) and [`tests/test_temporal.py`](tests/test_temporal.py), including a real-git union-merge test and a render of all 21 documents against a vault with a superseded pillar). Ruff clean.
+559 passing (was 418 in v0.8.1; +141 new across [`tests/test_index.py`](tests/test_index.py), [`tests/test_mcp_server.py`](tests/test_mcp_server.py), [`tests/test_lint_and_log.py`](tests/test_lint_and_log.py) and [`tests/test_temporal.py`](tests/test_temporal.py), including a real-git union-merge test and a render of all 21 documents against a vault with a superseded pillar). Ruff clean.
 
 ---
 

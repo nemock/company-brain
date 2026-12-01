@@ -147,6 +147,26 @@ def test_dangling_mentions(vault: Path) -> None:
     ]
 
 
+def test_markdown_links_resolve_by_target_not_label(vault: Path) -> None:
+    write_node(vault, "source-a", "source", source_kind="market-data")
+    write_node(
+        vault,
+        "pillar-a",
+        "pillar",
+        edges=[edge("source-a")],
+        body=(
+            "Per [`source-001`](../sources/source-a.md) and [the deck](../sources/source-a.md#Summary).\n"
+            "Broken: [`decision-7`](../decisions/decision-gone.md). "
+            "External: [`decision-x`](https://example.com/decision-x.md).\n"
+        ),
+    )
+    found = findings(vault)
+    assert found["dangling-mention"] == [
+        "pillar-a mentions `decision-gone`, which is not a node"
+    ]
+    assert "unlinked-mention" not in found  # source-a is linked by an edge
+
+
 def test_wikilink_forms_resolve(vault: Path) -> None:
     write_node(vault, "source-a", "source", source_kind="market-data")
     write_node(

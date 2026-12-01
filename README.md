@@ -1,6 +1,6 @@
 # company-brain
 
-> ⚠️ **Pre-1.0, under active development.** APIs, schema, and skill interfaces will change without notice. Watch [ROADMAP.md](ROADMAP.md) for milestones.
+> **v1.0.0.** The node schema, the `cb` commands and the skill interfaces are stable across 1.x: a vault built on 1.0 keeps validating on every 1.x release. See the [CHANGELOG](CHANGELOG.md).
 
 **You're the person who knows everything about how your company works because you built it. Or you were hired into one, and you're trying to figure all of that out from the people who built it.** Either way, someone is the human cache keeping the sales deck, the investor update, the website, and the founder's head in sync with each other. `company-brain` is where those answers live so the founder stops being the lookup table — and the new hires stop interrupting them to do the job.
 
@@ -37,6 +37,10 @@ Both also benefit from generated docs as **professional-credibility leverage** w
 - **21 planning-document generators.** From the same graph: MRD, PRD, PID, business plan, sales battle card, competitive brief, investor update, decision log, status report, SRD / SRS / HRS, press release, onboarding doc, IFU comparison (medical-device), risk register (medical-device), and others. Idempotent: same vault, same byte-identical output.
 - **Anti-decisions and non-goal pillars as first-class concepts.** What the company has explicitly ruled out is captured, retrievable, and surfaced in generated documents.
 - **Vision-vs-evidence provenance.** Every load-bearing claim cites a typed source node. Generated documents distinguish founder vision from market evidence, customer interviews, FDA filings, and other source kinds.
+- **Search and graph walks.** `cb search` ranks every node by full-text relevance; `cb neighbors` follows typed edges several hops out. Both run on a local index that rebuilds itself whenever a file changes.
+- **History instead of overwrites.** When a fact or decision changes, the new node supersedes the old one, which stays in the vault. Ask what held on any past date, and every generated document uses what was true on its own date.
+- **Any AI tool can read it.** `cb mcp serve` exposes a vault, read-only, to Claude Desktop, Cursor and other MCP clients, with the same cited-answer discipline the `query` skill follows.
+- **A vault that tells you where it's weak.** The audit lists orphaned nodes, claims without sources, broken links, decisions resting on superseded facts, and nodes overdue for review. `_system/LOG.md` records what changed and when.
 - **Vault is a git repository.** Multi-user collaboration via standard PR / merge workflow. No proprietary sync layer, no per-seat pricing, no vendor lock.
 
 ## What this isn't
@@ -52,8 +56,12 @@ Built as a set of Claude Code skills plus a Python CLI (`cb`). MIT-licensed.
 
 ## Status
 
-Current milestone: **v0.8.0 — Primary-entity marking.** ✅ shipped 2026-05-27. Closes the alphabetical-sort gap that surfaced during meta-vault dogfooding: when a vault has more than one persona, product, or competitor, the doc-generators used to pick one by id sort — which produced wrong representatives whenever entities were named semantically rather than by priority prefix. v0.8.0 adds an optional `primary: bool` field on the base frontmatter; five generators (one-pager, MRD, sales-battle-card, press-release, onboarding-doc) check it first and fall back to alphabetical with a footer note. `cb validate --strict` warns on over-marking and on rendered exports with no primary marked. Backward compatible — pre-existing vaults render unchanged except for the new fallback note. See the [CHANGELOG](CHANGELOG.md) for the full delta. Next milestone is **v1.0.0** — the release tag and public announcement.
+Current release: **v1.0.0.** It adds full-text search and multi-hop graph walks, a read-only MCP server, lint checks and a vault log, and validity dates with `supersedes` edges so the vault keeps its history as knowledge changes. Existing vaults upgrade with `cb scaffold --force`; nothing about existing nodes has to change. See the [CHANGELOG](CHANGELOG.md) for the full list and the [ROADMAP](ROADMAP.md) for what comes next.
 
+- [docs/user-guide.md](docs/user-guide.md): running a vault day to day.
+- [docs/adoption-guide.md](docs/adoption-guide.md): first install to first MRD.
+- [docs/vault-as-git-repository.md](docs/vault-as-git-repository.md): sharing a vault with a team.
+- [docs/schema.md](docs/schema.md): node types, edges, fields, and how change over time works.
 - [PRD.md](PRD.md) — full design spec.
 - [ROADMAP.md](ROADMAP.md) — milestone sequencing.
 - [docs/controlled-document-boundary.md](docs/controlled-document-boundary.md) — what company-brain is **not**.
@@ -63,7 +71,7 @@ Current milestone: **v0.8.0 — Primary-entity marking.** ✅ shipped 2026-05-27
 ```bash
 uv tool install git+https://github.com/nemock/company-brain
 cb install-skills           # symlinks the seven skills into ~/.claude/skills/
-cb --version                # → 0.8.0
+cb --version                # → 1.0.0
 ```
 
 Local dev:
@@ -117,11 +125,11 @@ The full set of 21 doc generators (one-pager, sales battle card, competitive bri
 | Skill | What it does |
 |---|---|
 | [`vault-architect`](skills/vault-architect/SKILL.md) | Scaffold a new vault (`cb scaffold`). Runs once per company. |
-| [`intake`](skills/intake/SKILL.md) | Conversational capture into typed nodes. Sub-modes: vision (dictation-friendly six-phase flow), **for-doc** (document-driven interview that walks a target doc's sections), product, persona, competitor, competitor-ifu, competitor-clearance, competitor-snapshot, metric, meeting-notes, risk, clearance. |
-| [`atomize`](skills/atomize/SKILL.md) | Ingest existing docs (markdown, Word, PDF, transcripts, image screenshots) into typed nodes with provenance. |
-| [`query`](skills/query/SKILL.md) | Answer questions against the graph. Auto-injects pillars, walks typed edges, cites node ids, flags vision-vs-evidence and staleness. |
+| [`intake`](skills/intake/SKILL.md) | Conversational capture into typed nodes. Sub-modes: vision (dictation-friendly six-phase flow), **for-doc** (document-driven interview that walks a target doc's sections), product, persona, competitor, competitor-ifu, competitor-clearance, competitor-snapshot, metric, meeting-notes, risk, clearance. When something changes, writes a superseding node instead of editing the old one. |
+| [`atomize`](skills/atomize/SKILL.md) | Ingest existing docs (markdown, Word, PDF, transcripts, image screenshots) into typed nodes with provenance. Checks the vault first, so a newer figure supersedes the old one rather than duplicating it. |
+| [`query`](skills/query/SKILL.md) | Answer questions against the graph. Auto-injects pillars, searches, walks typed edges, cites node ids, flags vision-vs-evidence, staleness and superseded claims. Offers to file a good answer back into the vault as a note. |
 | [`doc-generate`](skills/doc-generate/SKILL.md) | Render planning documents from the graph. **21 generators**: full MRD (md / html / docx), full one-pager (md / html), plus 19 scaffolds (PID, project charter, stakeholder register, risk register, status report, meeting minutes, lessons learned, business plan, sales battle card, competitive brief, IFU comparison, decision log, press release, investor update, onboarding doc, SRD, SRS, HRS, risk brainstorm). |
-| [`maintain`](skills/maintain/SKILL.md) | Audit and repair the vault. `cb maintain repair` (auto-fix filename-id, missing inverse edges, controlled_document flag; regen INDEX.md). `cb maintain decay` (half-life confidence decay on fact snapshots). `cb maintain audit` (read-only health summary). `cb validate --fix` wires the same repair pass. |
+| [`maintain`](skills/maintain/SKILL.md) | Audit and repair the vault. `cb maintain repair` (auto-fix filename-id, missing inverse edges, controlled_document flag; regen INDEX.md). `cb maintain decay` (half-life confidence decay on fact snapshots). `cb maintain audit` (read-only health summary and lint checks). A judgment-based lint pass for hidden contradictions and missing entities. `cb validate --fix` wires the same repair pass. |
 | [`visualize`](skills/visualize/SKILL.md) | D3 interactive HTML viewer. Single self-contained file. View modes: `graph` (force-directed, color by type), `ifu-chain` (medical-device), `predicate-tree` (medical-device). |
 
 ## The CLI
@@ -445,7 +453,7 @@ cb describe-node regulatory-clearance --path .      # warn if not active in this
 Drop files under `<vault>/_branding/`:
 
 - `colors.yaml` — overrides primary, secondary, accent, text, background, muted, font_family_headings, font_family_body. CSS variables in the generated HTML pick them up.
-- `logo.png` / `logo.jpg` / `logo.svg` — picked up if present (full embed in HTML/docx lands in a later milestone).
+- `logo.png` / `logo.jpg` / `logo.svg` — embedded at the top of every HTML and docx render when present.
 - `templates/<doc-name>.md.j2` — override the bundled template for any of the 21 doc types (e.g. `mrd.md.j2`, `business-plan.md.j2`, `sales-battle-card.md.j2`).
 - `templates/html-wrapper.html.j2` — override the bundled HTML page chrome.
 
@@ -483,7 +491,9 @@ See [ROADMAP.md](ROADMAP.md) for the full milestone list.
 - **v0.4.0** ✅ `maintain` + 19 doc scaffolds + `visualize` (D3 HTML viewer with IFU-chain and predicate-tree modes).
 - **v0.5.0** ✅ saas-fictional example vault + adoption guide + profiles doc + competitive-archive doc + CHANGELOG.
 - **v0.6.0** ✅ field-report polish: non-destructive `cb scaffold --force` (marker-aware README + `.gitignore` splice; branding skip-if-exists), DOCX byte-deterministic, exports-table filter, `cb maintain init-readme-markers` / `init-gitignore-markers`.
-- **v1.0.0** — public release tag and announcement.
+- **v0.7.0** ✅ document-driven intake (`intake for-doc`, `cb gaps-for-doc`).
+- **v0.8.0** ✅ primary-entity marking. **v0.8.1** ✅ logo embedding in HTML and docx.
+- **v1.0.0** ✅ search and graph walks, MCP server, lint checks and vault log, validity dates and supersession, user guide.
 
 ## License
 

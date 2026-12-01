@@ -13,6 +13,7 @@ This file is rendered from the company-brain schema package; do not edit by hand
 | `summary` | string | yes | One line, 100–200 chars, lets an agent decide whether to load the body. |
 | `auto_inject` | boolean | yes | If true, the node enters agent context when applicable_when matches. |
 | `applicable_when` | string | optional | When auto_inject is true, the condition under which the node injects. |
+| `primary` | boolean | optional | If true, generators prefer this node as the representative of its (type, namespace) pair when picking one from a set. |
 | `confidence` | number | yes | 0.0–1.0. How trustworthy is this node? |
 | `verified_at` | date | yes | ISO date the node was last verified. |
 | `verified_by` | string | yes | Handle of the verifier. |
@@ -21,6 +22,8 @@ This file is rendered from the company-brain schema package; do not edit by hand
 | `edges` | edge-list | yes | Typed outbound edges. |
 | `related` | list | yes | Loose related-to references (untyped). Prefer edges. |
 | `source_url` | string | optional | External URL backing this node, when one exists. |
+| `valid_from` | date | optional | ISO date the claim became true in the world (not when it was captured; that's verified_at). Omit if it has always held. |
+| `valid_until` | date | optional | ISO date the claim stopped being true (exclusive). Omit while it still holds. `cb maintain repair` fills it from a superseding node's valid_from. |
 | `controlled_document` | boolean | yes | Affirmative declaration that this is a planning artifact, not a controlled record. |
 
 ## Additional required fields by node type
