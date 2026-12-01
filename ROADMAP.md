@@ -186,7 +186,7 @@ The features held back because v1 didn't need them and they would have widened t
 - Headless-browser fetcher for users who haven't installed chrome-devtools-mcp.
 
 **Ecosystem:**
-- Optional MCP server exposing the vault as a queryable resource for other agents (Claude Code, Cursor, etc.).
+- ~~Optional MCP server exposing the vault as a queryable resource for other agents (Claude Code, Cursor, etc.).~~ Pulled forward ahead of v1.0 (2026-12-01): `cb mcp serve`, read-only stdio server, alongside `cb search` / `cb neighbors`. See CHANGELOG [Unreleased]. Remaining v2 scope: write tools (capture via MCP), if adopters ask.
 
 **Probably not needed (revisit only on adopter demand):**
 - Confluence / Notion / Obsidian Sync export adapters. The git-push delivery model (GitHub / GitLab / Bitbucket / on-prem) covers the "publish into existing tooling" use case for most teams without a dedicated adapter.

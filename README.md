@@ -145,6 +145,7 @@ cb gaps-for-doc    <doc>  --path <vault>     # per-section gap report (complete/
 cb maintain        <subcommand>              # repair | decay | audit | rebuild-index
 cb viewer          [--mode ...]              # D3 HTML graph viewer
 cb install-skills                            # symlink skills into ~/.claude/skills
+cb mcp serve       --path <vault>            # read-only MCP server over stdio
 ```
 
 ## What you can ask the skills to do
@@ -354,6 +355,30 @@ cb viewer --out exports/landscape-2026-q2.html      # snapshot for committing/sh
 ```
 
 Single self-contained HTML file. D3 v7 from CDN; the vault data is embedded as a JSON island. Hover for tooltip, click a node to highlight its neighbors and see frontmatter detail in the side panel, drag to reposition, scroll to zoom.
+
+### Query from any MCP client
+
+`cb mcp serve` exposes one vault to any MCP client (Claude Desktop, Claude Code, Cursor, Zed, and others) as five read-only tools: `search`, `get_node`, `neighbors`, `list_nodes` and `describe_profile`. The server also hands the client the retrieval protocol (load the governing pillars first, search, walk edges, cite node ids), so a model that has never seen company-brain answers the way the `query` skill does.
+
+```bash
+# Claude Code
+claude mcp add company-brain -- cb mcp serve --path /abs/path/to/my-company
+```
+
+For Claude Desktop and other clients, add the same command to the client's MCP config:
+
+```json
+{
+  "mcpServers": {
+    "company-brain": {
+      "command": "cb",
+      "args": ["mcp", "serve", "--path", "/abs/path/to/my-company"]
+    }
+  }
+}
+```
+
+The vault is fixed when the server starts: no tool takes a path, and no tool writes. Transport is stdio; there's no network listener. To serve several vaults, register one server per vault under different names.
 
 ### Maintain the vault
 

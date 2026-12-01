@@ -6,7 +6,7 @@ The schema is data; profile / node-type / edge-type additions are minor-version-
 
 ## [Unreleased]
 
-Search and graph index. Until now the `query` skill found candidates only by reading node summaries from `cb list-nodes`, which stops scaling at a few hundred nodes and can't find a node by what its body says. This adds a derived SQLite index with full-text search and multi-hop edge walks. The markdown files stay the source of truth; the index is disposable.
+Search, graph index, and an MCP server. Until now the `query` skill found candidates only by reading node summaries from `cb list-nodes`, which stops scaling at a few hundred nodes and can't find a node by what its body says. This adds a derived SQLite index with full-text search and multi-hop edge walks. The markdown files stay the source of truth; the index is disposable.
 
 ### Added
 
@@ -14,6 +14,7 @@ Search and graph index. Until now the `query` skill found candidates only by rea
 - **`cb search "<query>"`** — ranked search with `--type`, `--namespace`, `--limit`, `--all-terms` and `--rebuild`. Natural-language input is made safe: every term is quoted, punctuated words such as `510(k)` or `7-day` become exact phrases, and a short stopword list is dropped. JSON output includes a `score` (higher is better) and a match `snippet`.
 - **`cb neighbors <id>`** — breadth-first walk over typed edges, `--depth` 1–3, `--direction out|in|both`, repeatable `--edge-type`. Each reached node is reported once at its shortest distance with the edge that reached it; edges to missing ids are listed under `dangling_edges`.
 - **`cb index`** — force a rebuild and print stats. Rarely needed.
+- **`cb mcp serve --path <vault>`** ([`src/company_brain/mcp_server.py`](src/company_brain/mcp_server.py)) — a read-only MCP server over stdio, so Claude Desktop, Claude Code, Cursor and other MCP clients can query a vault without a shell. Tools: `search`, `get_node`, `neighbors`, `list_nodes`, `describe_profile`, all annotated read-only. The `initialize` response carries the retrieval protocol as server instructions (pillars first, search, walk edges, cite node ids, flag low confidence and staleness). The vault is fixed at startup and no tool accepts a path. Implemented on the standard library (newline-delimited JSON-RPC 2.0; `initialize`, `ping`, `tools/list`, `tools/call`; protocol revisions 2024-11-05 through 2025-11-25), so no new dependency. Bad arguments are JSON-RPC errors; a tool that runs but can't answer (unknown id, stopword-only query) returns `isError: true` so the model can correct itself. Verified end to end with a headless Claude Code session. Pulled forward from the v2 roadmap.
 - **`vault.iter_node_files`** — the node-file walker, now public so the index can fingerprint without parsing.
 
 ### Changed

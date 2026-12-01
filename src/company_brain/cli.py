@@ -13,6 +13,7 @@ the ``app`` Typer instance below as they land per the roadmap:
   - cb render <doc>      (v0.3.0 — implemented)
   - cb viewer            (v0.4.0)
   - cb index / search / neighbors  (unreleased — SQLite FTS5 search + graph walk)
+  - cb mcp serve         (unreleased — read-only stdio MCP server)
   - cb fetch <url>       (v1.x)
   - cb intake-510k <K>   (v1.x)
   - cb prune-snapshots   (v1.x)
@@ -56,6 +57,7 @@ from .maintain import (
     rebuild_readme as maintain_rebuild_readme,
     repair as maintain_repair,
 )
+from .mcp_server import serve as mcp_serve
 from .query_helpers import NodeNotFoundError, get_node, list_nodes
 from .render import (
     ScaffoldProfileError,
@@ -1338,6 +1340,44 @@ def maintain_rebuild_readme_command(
         typer.echo(f"{prefix}Regenerated auto-section in {result.path}")
     else:
         typer.echo(f"{prefix}{result.status}: {result.detail}")
+
+
+mcp_app = typer.Typer(
+    name="mcp",
+    help="Serve a vault to MCP clients (Claude Desktop, Claude Code, Cursor, ...).",
+    no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+app.add_typer(mcp_app, name="mcp")
+
+
+@mcp_app.command("serve")
+def mcp_serve_command(
+    path: Path = typer.Option(
+        Path("."),
+        "--path",
+        "-P",
+        help="Vault to serve. Defaults to the current directory. Use an absolute path in client configs.",
+    ),
+) -> None:
+    """Run a read-only MCP server for one vault over stdio.
+
+    Tools: search, get_node, neighbors, list_nodes, describe_profile. The
+    vault is fixed at startup; no tool takes a path or writes to the vault.
+    Register it with a client, e.g. for Claude Code:
+
+        claude mcp add company-brain -- cb mcp serve --path /abs/path/to/vault
+    """
+
+    vault = path.resolve()
+    if not (vault / "_system" / "PROFILE.md").is_file():
+        typer.secho(
+            f"error: {vault} does not look like a company-brain vault (missing _system/PROFILE.md)",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    mcp_serve(vault)
 
 
 @app.command("install-skills")
