@@ -37,6 +37,10 @@ exports/
 # Generated viewer outputs
 vault-graph.html
 
+# Derived search/graph index (cb search / cb neighbors), e.g. in examples/
+cb-index.sqlite*
+.cb-index.sqlite.*.tmp
+
 # OS
 .DS_Store
 Thumbs.db

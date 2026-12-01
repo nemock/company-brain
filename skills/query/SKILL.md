@@ -43,7 +43,17 @@ Non-goal pillars matter as much as positive ones. If the user asks "should we co
 
 ### Stage B — candidate node selection
 
-Run a focused `cb list-nodes` per the question's shape:
+Start with a ranked search on the question's key terms:
+
+```bash
+cb search "why 7-day wear and not 14" --path <vault>
+cb search "pediatric clearance" --path <vault> --type question
+cb search "510(k) predicate" --path <vault> --all-terms   # every term must match
+```
+
+`cb search` runs BM25 full-text search over titles, summaries, tags, `applicable_when` and bodies, and returns the top hits (default 10, `--limit` to change) with a relevance `score`, the `summary`, and a `snippet` showing where the terms matched. It keeps its index (`_system/cb-index.sqlite`) in step with the node files automatically; you never need to rebuild it by hand. Search for the nouns that matter, not the whole sentence; run two or three short searches for a broad question rather than one long one.
+
+Search finds nodes by wording. When the question is about a *kind* of node ("list our competitors", "every open question"), or search comes back thin, run a focused `cb list-nodes` per the question's shape:
 
 ```bash
 # Topic-specific entities
@@ -88,7 +98,19 @@ Walk one hop at a time. The typed edges tell you which direction to walk for whi
 - `depends_on`, `part_of` — structural relationships; useful for impact-of-change questions.
 - `related_to` — weakly typed; treat as a hint, not a load-bearing claim.
 
-Stop walking when you have enough to answer cleanly. Two hops is usually enough; three hops is a sign the question is broader than you thought.
+`cb get-node` gives you one hop in both directions. For a multi-hop walk in one call, use `cb neighbors`:
+
+```bash
+# Everything that derives from this source, up to two hops back
+cb neighbors source-fda-510k-summary-K231234-cardiotrace --path <vault> --direction in -e derived_from --depth 2
+
+# The predicate chain behind a clearance
+cb neighbors regulatory-clearance-K231234-cardiotrace-pro-v2 --path <vault> --direction out -e preceded_by --depth 3
+```
+
+Each reached node comes back once, at its shortest distance, with the edge that reached it (`via`). `dangling_edges` lists edges pointing at ids that don't exist; mention them to the user, since `cb validate` should be run.
+
+Stop walking when you have enough to answer cleanly. Two hops is usually enough; three hops (the `--depth` maximum) is a sign the question is broader than you thought.
 
 ### Stage E — write the answer
 
@@ -127,7 +149,7 @@ The user may ask several questions in one session. Reuse the loaded pillar set a
 
 ## What this skill does NOT do
 
-- Does not write to the vault. For capturing answers, use `intake`. For ingesting source documents, use `atomize`. For generating planning documents, use `doc-generate`.
+- Does not write to the vault's nodes. (The only file `cb search` / `cb neighbors` write is the derived, gitignored `_system/cb-index.sqlite`.) For capturing answers, use `intake`. For ingesting source documents, use `atomize`. For generating planning documents, use `doc-generate`.
 - Does not modify `_system/*.md`.
 - Does not bypass the controlled-document boundary. If asked to draft a controlled record, refuse and explain — company-brain produces planning artifacts only.
 

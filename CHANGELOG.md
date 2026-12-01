@@ -4,6 +4,25 @@ All notable changes to company-brain. Format follows [Keep a Changelog](https://
 
 The schema is data; profile / node-type / edge-type additions are minor-version-breaking only if they require existing vaults to change. Additions that older vaults can ignore are non-breaking.
 
+## [Unreleased]
+
+Search and graph index. Until now the `query` skill found candidates only by reading node summaries from `cb list-nodes`, which stops scaling at a few hundred nodes and can't find a node by what its body says. This adds a derived SQLite index with full-text search and multi-hop edge walks. The markdown files stay the source of truth; the index is disposable.
+
+### Added
+
+- **`src/company_brain/index.py`** — builds `<vault>/_system/cb-index.sqlite` from the node files: a `nodes` table, an `edges` table indexed in both directions, and an FTS5 table over title, summary, tags, `applicable_when` and body (porter stemming, BM25 with title and summary weighted above body). Every read fingerprints the node files (path, mtime, size; stat only) and rebuilds when anything changed, so the index is never stale. Rebuilds write to a temp file and rename atomically. A read-only vault falls back to an in-memory index for that call. No new dependencies (SQLite FTS5 ships with python.org, Homebrew and uv-managed Pythons); a Python without FTS5 gets a clear error.
+- **`cb search "<query>"`** — ranked search with `--type`, `--namespace`, `--limit`, `--all-terms` and `--rebuild`. Natural-language input is made safe: every term is quoted, punctuated words such as `510(k)` or `7-day` become exact phrases, and a short stopword list is dropped. JSON output includes a `score` (higher is better) and a match `snippet`.
+- **`cb neighbors <id>`** — breadth-first walk over typed edges, `--depth` 1–3, `--direction out|in|both`, repeatable `--edge-type`. Each reached node is reported once at its shortest distance with the edge that reached it; edges to missing ids are listed under `dangling_edges`.
+- **`cb index`** — force a rebuild and print stats. Rarely needed.
+- **`vault.iter_node_files`** — the node-file walker, now public so the index can fingerprint without parsing.
+
+### Changed
+
+- **`query` skill** — Stage B now starts with `cb search` and falls back to `cb list-nodes` for type-shaped questions; Stage D documents `cb neighbors` for multi-hop walks.
+- **Vault `.gitignore` managed block** — ignores `_system/cb-index.sqlite*` and its temp files. Existing vaults pick this up on `cb scaffold --force`; until then, add the two lines by hand or leave the file untracked.
+
+---
+
 ## [0.8.1] — 2026-06-01
 
 Branding logo embedding. The branding loader has detected `_branding/logo.png` since v0.3.0, but no template or writer actually consumed it — the README's "primary logo used in document headers" was aspirational. v0.8.1 closes that gap end-to-end: docx renders embed the logo as a centered image at the top of the document, HTML renders embed it as a base64 data URL inside the wrapper. Surfaced 2026-06-01 during dogfood on the [Panda Surgical](https://www.panda-surgical.com/) public-research vault.

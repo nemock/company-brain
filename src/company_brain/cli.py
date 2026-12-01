@@ -12,6 +12,7 @@ the ``app`` Typer instance below as they land per the roadmap:
   - cb get-node          (v0.3.0 — implemented)
   - cb render <doc>      (v0.3.0 — implemented)
   - cb viewer            (v0.4.0)
+  - cb index / search / neighbors  (unreleased — SQLite FTS5 search + graph walk)
   - cb fetch <url>       (v1.x)
   - cb intake-510k <K>   (v1.x)
   - cb prune-snapshots   (v1.x)
@@ -24,6 +25,7 @@ from pathlib import Path
 import typer
 
 from . import __version__
+from .index import MAX_NEIGHBOR_DEPTH, SearchIndexError, build_index, neighbors, search
 from .install_skills import SkillSourceError, install_skills as install_skills_fn
 from .intake import (
     ManifestError,
@@ -766,6 +768,141 @@ def get_node_command(
         typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from exc
 
+    typer.echo(to_json(data))
+
+
+# ---------------------------------------------------------------------------
+# Search and graph index (_system/cb-index.sqlite)
+# ---------------------------------------------------------------------------
+
+
+def _index_error_exit(exc: Exception) -> typer.Exit:
+    typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+    return typer.Exit(code=2)
+
+
+@app.command("index")
+def index_command(
+    path: Path = typer.Option(
+        Path("."),
+        "--path",
+        "-P",
+        help="Vault directory. Defaults to the current directory.",
+    ),
+) -> None:
+    """Rebuild the search and graph index (`_system/cb-index.sqlite`) and print stats as JSON.
+
+    You rarely need this: `cb search` and `cb neighbors` check the index
+    against the node files on every call and rebuild it when anything
+    changed. The index is derived, gitignored, and safe to delete.
+    Not the same as `_system/INDEX.md` (see `cb maintain rebuild-index`).
+    """
+
+    try:
+        stats = build_index(path.resolve())
+    except (VaultNotFoundError, SearchIndexError) as exc:
+        raise _index_error_exit(exc) from exc
+    typer.echo(to_json(stats.to_dict()))
+
+
+@app.command("search")
+def search_command(
+    query: str = typer.Argument(
+        ...,
+        metavar="QUERY",
+        help="Natural-language query, e.g. 'why 7-day wear and not 14'.",
+    ),
+    path: Path = typer.Option(
+        Path("."),
+        "--path",
+        "-P",
+        help="Vault directory to search. Defaults to the current directory.",
+    ),
+    type_name: str | None = typer.Option(
+        None, "--type", "-t", help="Only return nodes of this type."
+    ),
+    namespace: str | None = typer.Option(
+        None, "--namespace", "-n", help="Only return nodes in this namespace."
+    ),
+    limit: int = typer.Option(10, "--limit", "-l", help="Maximum results (default 10)."),
+    all_terms: bool = typer.Option(
+        False,
+        "--all-terms",
+        help="Require every query term to match (default: any term; BM25 ranks fuller matches higher).",
+    ),
+    rebuild: bool = typer.Option(
+        False, "--rebuild", help="Force an index rebuild before searching."
+    ),
+) -> None:
+    """Ranked full-text search (BM25) over node titles, summaries, tags, applicable_when and bodies.
+
+    Prints JSON: each result has id, title, type, namespace, summary, path,
+    confidence, verified_at, score (higher is more relevant) and a snippet.
+    Used by the `query` skill for candidate selection; follow up with
+    `cb get-node` or `cb neighbors` on the hits.
+    """
+
+    try:
+        data = search(
+            path.resolve(),
+            query,
+            type_name=type_name,
+            namespace=namespace,
+            limit=limit,
+            all_terms=all_terms,
+            rebuild=rebuild,
+        )
+    except (VaultNotFoundError, SearchIndexError) as exc:
+        raise _index_error_exit(exc) from exc
+    typer.echo(to_json(data))
+
+
+@app.command("neighbors")
+def neighbors_command(
+    node_id: str = typer.Argument(..., metavar="ID", help="The node id to start from."),
+    path: Path = typer.Option(
+        Path("."),
+        "--path",
+        "-P",
+        help="Vault directory. Defaults to the current directory.",
+    ),
+    depth: int = typer.Option(
+        1, "--depth", "-d", help=f"Hops to walk, 1-{MAX_NEIGHBOR_DEPTH} (default 1)."
+    ),
+    direction: str = typer.Option(
+        "both",
+        "--direction",
+        help="'out' (edges this node declares), 'in' (edges pointing at it), or 'both'.",
+    ),
+    edge_types: list[str] | None = typer.Option(
+        None,
+        "--edge-type",
+        "-e",
+        help="Only follow this edge type. Repeat for several (e.g. -e derived_from -e supports).",
+    ),
+    rebuild: bool = typer.Option(
+        False, "--rebuild", help="Force an index rebuild before walking."
+    ),
+) -> None:
+    """Walk typed edges from one node, several hops out, and print the reached nodes as JSON.
+
+    Each reached node appears once, at its shortest distance, with the edge
+    that reached it (`via`). Edges pointing at ids that don't exist are
+    listed under `dangling_edges`. Answers questions like "everything that
+    derives from this source within two hops" in one call.
+    """
+
+    try:
+        data = neighbors(
+            path.resolve(),
+            node_id,
+            depth=depth,
+            direction=direction,
+            edge_types=edge_types or None,
+            rebuild=rebuild,
+        )
+    except (VaultNotFoundError, SearchIndexError, ValueError) as exc:
+        raise _index_error_exit(exc) from exc
     typer.echo(to_json(data))
 
 

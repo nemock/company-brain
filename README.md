@@ -136,6 +136,9 @@ cb describe-node   <type>                    # JSON description of one node type
 cb extract         <file.docx|file.pdf>      # text extraction for atomize
 cb list-nodes      [filters]                 # JSON summary of nodes (for query)
 cb get-node        <id>                      # JSON node + inbound/outbound edges
+cb search          "<query>" [filters]       # ranked full-text search (BM25), JSON
+cb neighbors       <id> [--depth N]          # multi-hop typed-edge walk, JSON
+cb index                                     # force-rebuild the search/graph index
 cb render          <doc>  [--format ...]     # 21 doc types — MRD, one-pager, 19 scaffolds
 cb describe-doc-questions <doc> [--path ...] # JSON question manifest for the for-doc interview
 cb gaps-for-doc    <doc>  --path <vault>     # per-section gap report (complete/partial/empty)
@@ -242,9 +245,13 @@ cb extract ~/Downloads/K231234.pdf
 
 > Which claims in the vault are vision-driven vs. evidence-driven?
 
-The query skill loads the auto-injecting pillars first (so its answers are governed by the company's principles), then walks typed edges to find evidence. Every load-bearing claim cites a node id.
+The query skill loads the auto-injecting pillars first (so its answers are governed by the company's principles), searches for candidate nodes, then walks typed edges to find evidence. Every load-bearing claim cites a node id.
 
 ```bash
+cb search "pad adhesion failure"                    # ranked hits with snippets
+cb search "pediatric" --type question               # search within one node type
+cb neighbors decision-003-7-day-wear-not-14-day --depth 2
+cb neighbors source-fda-510k-summary-K231234-cardiotrace --direction in -e derived_from
 cb list-nodes --auto-inject-only                    # all governing pillars
 cb list-nodes --type competitor
 cb list-nodes --type decision --namespace regulatory
@@ -252,6 +259,8 @@ cb list-nodes --type source --source-kind fda-510k-summary
 cb get-node pillar-no-pediatric-use                 # full node + edges both ways
 cb get-node regulatory-clearance-K231234-cardiotrace-pro-v2
 ```
+
+Search and graph walks run against a derived SQLite index at `_system/cb-index.sqlite` (full-text search via SQLite's built-in FTS5, plus node and edge tables). The markdown files stay the source of truth: every call checks the index against the node files and rebuilds it if anything changed, so it is never stale. It's gitignored and safe to delete. No extra dependencies; it needs a Python whose SQLite includes FTS5, which python.org, Homebrew and uv-managed Pythons do.
 
 ### Generate documents (doc-generate)
 

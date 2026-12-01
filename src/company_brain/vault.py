@@ -121,7 +121,7 @@ def load_vault(vault_path: Path) -> Vault:
     profile_name = _read_active_profile(profile_md)
     vault = Vault(path=vault_path, profile_name=profile_name)
 
-    for md_path in _iter_node_files(vault_path):
+    for md_path in iter_node_files(vault_path):
         try:
             node = parse_node(md_path, vault_path)
         except NodeParseError:
@@ -210,7 +210,13 @@ def _read_active_profile(profile_md: Path) -> str | None:
     return str(profile) if profile else None
 
 
-def _iter_node_files(vault_path: Path) -> list[Path]:
+def iter_node_files(vault_path: Path) -> list[Path]:
+    """Every markdown file :func:`load_vault` would try to parse, sorted.
+
+    Public so the search index can fingerprint the vault (stat only)
+    without parsing it.
+    """
+
     results: list[Path] = []
     for path in sorted(vault_path.rglob("*.md")):
         rel_parts = path.relative_to(vault_path).parts[:-1]

@@ -609,6 +609,8 @@ def _render_gitignore_managed_block() -> str:
 
 # Generated; rebuild with `cb` on demand
 _system/INDEX.md
+_system/cb-index.sqlite*
+_system/.cb-index.sqlite.*.tmp
 
 # Obsidian per-machine workspace state
 .obsidian/workspace*.json
