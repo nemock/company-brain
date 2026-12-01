@@ -41,6 +41,9 @@ def vault(tmp_path: Path) -> Path:
     stale = index_path(dest)
     if stale.exists():
         stale.unlink()
+    # The example has no notes; git doesn't keep the empty folder, so a fresh
+    # checkout lacks it. Tests that add a note need it to exist.
+    (dest / "notes").mkdir(exist_ok=True)
     return dest
 
 
