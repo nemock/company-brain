@@ -45,6 +45,7 @@ Semver from here: a vault that validates on 1.0 keeps validating on every 1.x re
 ### Fixed
 
 - **Package build.** `pyproject.toml` force-included `templates/` and `intake/manifests/`, which already ship inside the `src/company_brain` package. Current hatchling rejects the duplicate wheel entries, so `uv build` and the README's `uv tool install git+...` failed (v0.8.1 fails the same way today). The force-include table is gone; the wheel carries all 25 templates and manifests, confirmed by installing the built wheel into a clean venv and rendering an MRD and a scaffold from it.
+- **CI lint.** The dev extra allowed any `ruff>=0.6`, and `uv.lock` isn't committed, so CI installed the newest ruff, whose wider default rules fail across the codebase (87 findings, none from this release's code). Pinned to `ruff==0.15.13`, the version the codebase is clean under. Adopting the newer rules is a separate cleanup.
 - **Audit mention detection** reads a markdown link to a local `.md` file by its target, so a link labelled with a shorthand id (``[`decision-002`](../decisions/decision-002-x.md)``) no longer counts as a dangling mention.
 
 ### Documentation

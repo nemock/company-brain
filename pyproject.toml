@@ -33,7 +33,10 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
-    "ruff>=0.6",
+    # Pinned: newer ruff releases enable rules (import sorting, B008 on
+    # typer.Option defaults, ...) this codebase doesn't follow, and CI
+    # resolves the newest version because uv.lock isn't committed.
+    "ruff==0.15.13",
 ]
 
 [project.scripts]
