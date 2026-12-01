@@ -129,6 +129,7 @@ This distinction matters more than the binary "we know X." A vision-driven claim
 
 ## What to flag explicitly
 
+- **Superseded or ended.** Every node from `cb search`, `cb list-nodes` and `cb neighbors` carries `current`. Answer from current nodes. When a `current: false` node is relevant, it is history: say so ("until July the seat price was $40 [fact-price-2025]; it is now $55 [fact-price-2026]"). Never present it as what holds now. For "what did we believe in March?", search with `--as-of 2026-03-01 --current-only`.
 - **Low confidence.** `confidence < 0.5` → say so. Don't quietly average.
 - **Stale.** `verified_at` more than a year old on a `medium`/`high`-volatility-class metric snapshot → flag. Same for any node whose `staleness_signal` condition plausibly holds.
 - **Contradictions.** If two nodes contradict (either via explicit `contradicts` edges or by your reading), surface both with their citations. Don't pick a winner.

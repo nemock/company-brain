@@ -17,9 +17,12 @@ Nothing here writes. Vault loading is shared with the validator via
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .temporal import status as temporal_status
+from .temporal import supersessions
 from .vault import Edge, Node, Vault, VaultNotFoundError, load_vault
 
 
@@ -45,6 +48,8 @@ _SUMMARY_FIELDS = (
     "verified_at",
     "verified_by",
     "staleness_signal",
+    "valid_from",
+    "valid_until",
     "tags",
     "source_kind",
     "producing_skill",
@@ -65,16 +70,24 @@ def list_nodes(
     namespace: str | None = None,
     auto_inject_only: bool = False,
     source_kind: str | None = None,
+    current_only: bool = False,
+    as_of: date | None = None,
 ) -> list[dict[str, Any]]:
     """Return a JSON-friendly summary of every matching node in the vault.
 
     Filters compose with AND semantics. The output is sorted by ``id`` so
-    consumers get deterministic ordering.
+    consumers get deterministic ordering. Each summary carries ``current``
+    (valid on ``as_of``, default today); ``current_only`` drops the rest.
     """
 
     vault = load_vault(vault_path)
+    day = as_of or date.today()
+    succession = supersessions(vault)
     out: list[dict[str, Any]] = []
     for node in vault.nodes:
+        valid = temporal_status(node, day, succession).valid
+        if current_only and not valid:
+            continue
         if type_name is not None and node.type != type_name:
             continue
         if namespace is not None and str(node.frontmatter.get("namespace", "")) != namespace:
@@ -83,7 +96,9 @@ def list_nodes(
             continue
         if source_kind is not None and str(node.frontmatter.get("source_kind", "")) != source_kind:
             continue
-        out.append(_summarize_node(node))
+        summary = _summarize_node(node)
+        summary["current"] = valid
+        out.append(summary)
     out.sort(key=lambda n: str(n.get("id", "")))
     return out
 
@@ -103,6 +118,7 @@ def get_node(vault_path: Path, node_id: str) -> dict[str, Any]:
         "id": node.id,
         "type": node.type,
         "path": str(node.path),
+        "temporal": temporal_status(node, date.today(), supersessions(vault)).to_dict(),
         "frontmatter": _serialize_frontmatter(node.frontmatter),
         "body": node.body,
         "edges_outbound": [_edge_to_dict(e) for e in node.edges],

@@ -1,6 +1,6 @@
 ---
 name: maintain
-description: Audit and repair a company-brain vault. cb maintain repair auto-fixes filename-id mismatch, missing inverse edges (preceded_by ↔ followed_by), and missing controlled_document:false on risk/IFU nodes; it also regenerates _system/INDEX.md and refreshes the auto-section of the vault-level README.md (between cb:auto markers). cb maintain decay applies half-life confidence decay to fact snapshots linked to volatile metrics. cb maintain rebuild-index regenerates _system/INDEX.md only. cb maintain rebuild-readme regenerates the README auto-section only. cb maintain init-readme-markers and cb maintain init-gitignore-markers add the cb:auto and cb:gitignore-managed markers to legacy vaults (non-destructive upgrade path). cb maintain audit reports vault health read-only, including lint checks (isolated nodes, unused sources, claims without provenance, dangling and unlinked id mentions, open contradictions, nodes due for review); the skill adds a judgment-based lint pass for implicit contradictions and missing entities and logs it with cb log add. repair and decay append to _system/LOG.md when they change a node. cb validate --fix wires the repair pass into validation.
+description: Audit and repair a company-brain vault. cb maintain repair auto-fixes filename-id mismatch, missing inverse edges (preceded_by ↔ followed_by, supersedes ↔ superseded_by), missing controlled_document:false on risk/IFU nodes, and an open valid_until on superseded nodes; it also regenerates _system/INDEX.md and refreshes the auto-section of the vault-level README.md (between cb:auto markers). cb maintain decay applies half-life confidence decay to fact snapshots linked to volatile metrics. cb maintain rebuild-index regenerates _system/INDEX.md only. cb maintain rebuild-readme regenerates the README auto-section only. cb maintain init-readme-markers and cb maintain init-gitignore-markers add the cb:auto and cb:gitignore-managed markers to legacy vaults (non-destructive upgrade path). cb maintain audit reports vault health read-only, including lint checks (isolated nodes, unused sources, claims without provenance, dangling and unlinked id mentions, open contradictions, current claims resting on superseded or ended nodes, nodes due for review); the skill adds a judgment-based lint pass for implicit contradictions and missing entities and logs it with cb log add. repair and decay append to _system/LOG.md when they change a node. cb validate --fix wires the repair pass into validation.
 ---
 
 # maintain
@@ -19,11 +19,12 @@ You do not invent edges. You do not silently rewrite confidence away from the or
 
 ### Auto-repair (`cb maintain repair`)
 
-Fixes three classes of issue:
+Fixes four classes of issue:
 
 1. **Filename-id mismatch.** A node whose file is named `pillar-foo.md` but whose frontmatter id is `pillar-bar` gets renamed to `pillar-bar.md`. Skipped if the target name already exists (won't clobber).
-2. **Missing inverse edges.** The schema declares one inverse pair: `preceded_by` ↔ `followed_by`. When A has `preceded_by: B` but B has no `followed_by: A`, the inverse is auto-added with `note: "auto-added inverse of preceded_by from <A>"`. Other edge types have no declared inverse — maintain does not invent one.
+2. **Missing inverse edges.** The schema declares two inverse pairs: `preceded_by` ↔ `followed_by` and `supersedes` ↔ `superseded_by`. When A has `preceded_by: B` but B has no `followed_by: A`, the inverse is auto-added with `note: "auto-added inverse of preceded_by from <A>"`. Other edge types have no declared inverse — maintain does not invent one.
 3. **Missing `controlled_document: false` on risk/IFU nodes.** Nodes under `risk/` or `entities/indications-for-use/` carry an affirmative `controlled_document: false`. When the field is *absent*, `maintain` sets it to false. When the field is present (even if true), `maintain` leaves it alone — the boundary is a safety rail and never gets silently flipped.
+4. **Open validity window on a superseded node.** When B is superseded by A (`A supersedes B`), B has no `valid_until`, and A has a `valid_from`, B gets `valid_until` = A's `valid_from`. Skipped when B already has a `valid_until` (never overwritten), when no successor has a `valid_from`, or when the date would land on or before B's own `valid_from`. The inverse `superseded_by` edge is filled by rule 2, since `supersedes` ↔ `superseded_by` is a declared inverse pair.
 
 Always regenerates `_system/INDEX.md` at the end of the pass. Idempotent — re-running on an already-repaired vault is a no-op (modulo the INDEX.md rewrite).
 
@@ -69,7 +70,8 @@ Plus the mechanical lint checks. Each lists the nodes involved:
 - `dangling-mention` (notice) — the body mentions a node id (in backticks, or an `[[wikilink]]`) that doesn't exist. A typo, or a node that should be captured.
 - `unlinked-mention` (notice) — the body mentions a real node but there's no edge between the two in either direction. Add the typed edge so search and graph walks follow the reference.
 - `open-contradiction` (info) — every explicit `contradicts` pair. Preserved by design; listed so they get re-checked against new evidence, never auto-resolved.
-- `review-due` (notice) — `verified_at` older than `--stale-after-months` (default 6), oldest first, with the node's `staleness_signal`. Sources are skipped (immutable records). A `staleness_signal` starting with "Frozen" opts a node out (historical IFUs, past clearances).
+- `review-due` (notice) — `verified_at` older than `--stale-after-months` (default 6), oldest first, with the node's `staleness_signal`. Sources are skipped (immutable records). A `staleness_signal` starting with "Frozen" opts a node out (historical IFUs, past clearances). Superseded and ended nodes are skipped too: they're history.
+- `rests-on-outdated` (notice) — a current node whose `derived_from`, `depends_on`, `supports` or `part_of` edge points at a node that is superseded, ended or not yet valid. Usually the edge should move to the successor, and the claim be re-checked against it. Propose that; don't re-point edges yourself.
 
 ```bash
 cb maintain audit --path <vault>

@@ -59,7 +59,7 @@ Every node in `risk/` and `entities/indications-for-use/` carries `controlled_do
 
 ## Edge types
 
-v1 inherits the Infinite Brain edge set unchanged. No new edge types in v1; v2 introduces quantity-bearing variants for BOM modeling.
+v1 inherits the Infinite Brain edge set and adds one pair, `supersedes` / `superseded_by`, for knowledge that changes over time (see [Change over time](#change-over-time)). v2 introduces quantity-bearing variants for BOM modeling.
 
 | Name | Symmetric? | Inverse | Default weight | Use when |
 |---|---|---|---|---|
@@ -71,6 +71,8 @@ v1 inherits the Infinite Brain edge set unchanged. No new edge types in v1; v2 i
 | `part_of` | no | — | 0.8 | A belongs to a larger pillar, playbook, or concept. v2 extends with quantity for BOM. |
 | `preceded_by` | no | `followed_by` | 0.8 | A came after B in time or sequence. **IFU history chains** and **predicate device chains** use this. |
 | `followed_by` | no | `preceded_by` | 0.8 | A came before B. Inverse of `preceded_by`; the maintainer auto-fills. |
+| `supersedes` | no | `superseded_by` | 0.9 | A replaces B as the current truth. B stays as history and stops being current from A's `valid_from` (or at once). Unlike `preceded_by`, which orders versions that each stay true for their period, `supersedes` retires B. |
+| `superseded_by` | no | `supersedes` | 0.9 | B was replaced by A. Inverse of `supersedes`; the maintainer auto-fills. |
 | `authored_by` | no | — | 0.6 | A was authored by B. Used when people are modeled as nodes. |
 | `tagged_with` | no | — | 0.4 | A is tagged with B. Use only if tags are modeled as nodes. |
 
@@ -135,6 +137,8 @@ profile_version: 1.0
 | `edges` | edge-list | yes | Typed outbound edges. Default `[]`. |
 | `related` | list | yes | Loose related-to references (untyped). Prefer `edges`. Default `[]`. |
 | `source_url` | string | optional | External URL backing this node, when one exists. |
+| `valid_from` | date | optional | When the claim became true in the world (not when it was captured; that's `verified_at`). |
+| `valid_until` | date | optional | When it stopped being true (exclusive). `cb maintain repair` fills it from a superseding node's `valid_from`. |
 | `controlled_document` | boolean | yes | Affirmative declaration that this is a planning artifact, not a controlled record. Default `false`. |
 
 ### Additional required fields by node type
@@ -161,6 +165,26 @@ edges:
 ```
 
 `target` must resolve to a real node id in the vault (validated by `cb validate`). `type` must be one of the registered edge types. `weight` is a float in `[0, 1]`. `note` is optional but encouraged.
+
+## Change over time
+
+Knowledge changes; the vault records the change instead of overwriting it. When a fact, decision, pillar or profile is replaced, write a **new** node with a `supersedes` edge to the old one and a `valid_from` date. The old node stays, as history.
+
+A node is **valid on date D** when:
+
+1. it has no `valid_from`, or `valid_from <= D`;
+2. it has no `valid_until`, or `valid_until > D`;
+3. no node supersedes it with effect on or before D (the successor's `valid_from`, or at once if it has none).
+
+"Current" means valid today. Where it shows up:
+
+- `cb search` and `cb list-nodes` mark every node `current: true|false`; search ranks current nodes first. `--current-only` drops history; `--as-of YYYY-MM-DD` answers "what held on that date". `cb get-node` returns a `temporal` block; `cb neighbors` flags every node it reaches. The MCP tools take the same `as_of` / `current_only` arguments.
+- `cb render` builds every document from the nodes valid on its generation date, so an MRD never presents a superseded fact as current, and re-rendering an old date reproduces what was true then.
+- `cb maintain repair` adds the inverse `superseded_by` edge and sets the old node's `valid_until` from the successor's `valid_from` (never overwriting an explicit value, never inverting a window).
+- `cb maintain audit` flags `rests-on-outdated`: a current node whose `derived_from` / `depends_on` / `supports` / `part_of` edge points at a node that is no longer valid. `review-due` skips history.
+- `cb validate` errors on unparseable dates, `valid_until <= valid_from`, and self-supersession; warns when a node supersedes one of a different type.
+
+`verified_at` is a separate clock: when someone last checked the node. A node can be current and overdue for review, or verified yesterday and long superseded.
 
 ## Programmatic access
 

@@ -38,17 +38,18 @@ import sqlite3
 import tempfile
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .temporal import coerce_date
 from .vault import VaultNotFoundError, iter_node_files, load_vault
 
 INDEX_FILENAME = "cb-index.sqlite"
 
 # Bump when the table layout changes; a mismatch forces a rebuild.
-INDEX_SCHEMA_VERSION = "1"
+INDEX_SCHEMA_VERSION = "2"
 
 # BM25 column weights, in FTS column order: title, summary, tags,
 # applicable_when, body. A hit in the title or one-line summary says far
@@ -236,6 +237,8 @@ CREATE TABLE nodes (
     path TEXT NOT NULL,
     confidence REAL,
     verified_at TEXT,
+    valid_from TEXT,
+    valid_until TEXT,
     auto_inject INTEGER NOT NULL DEFAULT 0,
     source_kind TEXT,
     frontmatter TEXT NOT NULL,
@@ -289,7 +292,7 @@ def _populate(conn: sqlite3.Connection, vault_path: Path, fingerprint: str) -> N
         tags_text = " ".join(str(t) for t in tags) if isinstance(tags, list) else str(tags)
         confidence = fm.get("confidence")
         conn.execute(
-            "INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 node.id,
                 node.type,
@@ -299,6 +302,8 @@ def _populate(conn: sqlite3.Connection, vault_path: Path, fingerprint: str) -> N
                 node.path.as_posix(),
                 float(confidence) if isinstance(confidence, (int, float)) else None,
                 _str_or_none(fm.get("verified_at")),
+                _iso_or_none(fm.get("valid_from")),
+                _iso_or_none(fm.get("valid_until")),
                 1 if fm.get("auto_inject") is True else 0,
                 _str_or_none(fm.get("source_kind")),
                 json.dumps(_jsonable(fm), sort_keys=True),
@@ -373,6 +378,25 @@ def build_match_expression(query: str, *, all_terms: bool = False) -> str:
     return joiner.join(f'"{t}"' for t in unique)
 
 
+# "Valid on :as_of" for the node aliased ``n``: the rule documented in
+# company_brain.temporal, in SQL. ISO dates compare correctly as text.
+# A supersession counts from either direction (A supersedes B, or B
+# superseded_by A) and takes effect at the successor's valid_from, or at
+# once when it has none.
+_VALID_AT_SQL = """(
+    (n.valid_from IS NULL OR n.valid_from <= :as_of)
+    AND (n.valid_until IS NULL OR n.valid_until > :as_of)
+    AND NOT EXISTS (
+        SELECT 1 FROM edges e JOIN nodes s ON s.id = e.source
+        WHERE e.target = n.id AND e.type = 'supersedes'
+          AND (s.valid_from IS NULL OR s.valid_from <= :as_of))
+    AND NOT EXISTS (
+        SELECT 1 FROM edges e JOIN nodes s ON s.id = e.target
+        WHERE e.source = n.id AND e.type = 'superseded_by'
+          AND (s.valid_from IS NULL OR s.valid_from <= :as_of))
+)"""
+
+
 def search(
     vault_path: Path,
     query: str,
@@ -381,38 +405,48 @@ def search(
     namespace: str | None = None,
     limit: int = 10,
     all_terms: bool = False,
+    as_of: date | None = None,
+    current_only: bool = False,
     rebuild: bool = False,
 ) -> dict[str, Any]:
     """Ranked full-text search over the vault.
 
-    Returns ``{"query", "match", "count", "index", "results"}``. Each result
-    carries the node's id, title, type, namespace, summary, path,
-    confidence, verified_at, a BM25 ``score`` (higher is better) and a
-    short ``snippet`` from the best-matching column.
+    Returns ``{"query", "match", "as_of", "count", "index", "results"}``.
+    Each result carries the node's id, title, type, namespace, summary,
+    path, confidence, verified_at, valid_from, valid_until, ``current``
+    (valid on ``as_of``, default today; see :mod:`company_brain.temporal`),
+    a BM25 ``score`` (higher is better) and a short ``snippet``.
+
+    Current nodes rank ahead of superseded or ended ones, so history stays
+    findable without outranking what holds now. ``current_only`` drops the
+    rest; with ``as_of`` set to a past date it answers "what held then".
     """
 
     match = build_match_expression(query, all_terms=all_terms)
+    day = (as_of or date.today()).isoformat()
     conn, stats = open_index(vault_path, rebuild=rebuild)
     try:
         weights = ", ".join(str(w) for w in _BM25_WEIGHTS)
         sql = f"""
             SELECT n.id, n.title, n.type, n.namespace, n.summary, n.path,
-                   n.confidence, n.verified_at,
+                   n.confidence, n.verified_at, n.valid_from, n.valid_until,
+                   {_VALID_AT_SQL} AS current,
                    bm25(nodes_fts, {weights}) AS rank,
                    snippet(nodes_fts, -1, '[', ']', '…', 12) AS snippet
             FROM nodes_fts
             JOIN nodes n ON n.id = nodes_fts.id
-            WHERE nodes_fts MATCH ?
+            WHERE nodes_fts MATCH :match
         """
-        params: list[Any] = [match]
+        params: dict[str, Any] = {"match": match, "as_of": day, "limit": max(1, limit)}
         if type_name is not None:
-            sql += " AND n.type = ?"
-            params.append(type_name)
+            sql += " AND n.type = :type"
+            params["type"] = type_name
         if namespace is not None:
-            sql += " AND n.namespace = ?"
-            params.append(namespace)
-        sql += " ORDER BY rank, n.id LIMIT ?"
-        params.append(max(1, limit))
+            sql += " AND n.namespace = :namespace"
+            params["namespace"] = namespace
+        if current_only:
+            sql += " AND current = 1"
+        sql += " ORDER BY current DESC, rank, n.id LIMIT :limit"
         rows = conn.execute(sql, params).fetchall()
     finally:
         conn.close()
@@ -427,16 +461,20 @@ def search(
             "path": r[5],
             "confidence": r[6],
             "verified_at": r[7],
+            "valid_from": r[8],
+            "valid_until": r[9],
+            "current": bool(r[10]),
             # SQLite's bm25() is lower-is-better (negative); flip the sign so
             # consumers can read "higher score = more relevant".
-            "score": round(-r[8], 4),
-            "snippet": r[9],
+            "score": round(-r[11], 4),
+            "snippet": r[12],
         }
         for r in rows
     ]
     return {
         "query": query,
         "match": match,
+        "as_of": day,
         "count": len(results),
         "index": stats.to_dict(),
         "results": results,
@@ -455,9 +493,14 @@ def neighbors(
     depth: int = 1,
     direction: str = "both",
     edge_types: list[str] | None = None,
+    as_of: date | None = None,
     rebuild: bool = False,
 ) -> dict[str, Any]:
     """Breadth-first walk over typed edges from ``node_id``.
+
+    Every node in the answer carries ``current`` (valid on ``as_of``,
+    default today). The walk itself crosses superseded nodes, so history
+    stays reachable ("what did this replace?").
 
     ``direction`` is ``out`` (follow edges this node declares), ``in``
     (follow edges pointing at it) or ``both``. ``edge_types`` limits the
@@ -477,7 +520,8 @@ def neighbors(
 
     conn, stats = open_index(vault_path, rebuild=rebuild)
     try:
-        start = _node_row(conn, node_id)
+        day = (as_of or date.today()).isoformat()
+        start = _node_row(conn, node_id, day)
         if start is None:
             raise UnknownNodeError(f"node id '{node_id}' not found in vault at {vault_path}")
 
@@ -513,7 +557,7 @@ def neighbors(
                     steps.append((source, "in", etype, weight, note))
 
             for other, way, etype, weight, note in sorted(steps, key=lambda s: (s[0], s[2])):
-                row = _node_row(conn, other)
+                row = _node_row(conn, other, day)
                 if row is None:
                     dangling.append(
                         {"from": current, "to": other, "type": etype, "direction": way}
@@ -540,6 +584,7 @@ def neighbors(
     reached = sorted(visited.values(), key=lambda n: (n["distance"], n["id"]))
     return {
         "start": start,
+        "as_of": day,
         "depth": depth,
         "direction": direction,
         "edge_types": edge_types or [],
@@ -550,11 +595,11 @@ def neighbors(
     }
 
 
-def _node_row(conn: sqlite3.Connection, node_id: str) -> dict[str, Any] | None:
+def _node_row(conn: sqlite3.Connection, node_id: str, as_of: str) -> dict[str, Any] | None:
     row = conn.execute(
-        "SELECT id, title, type, namespace, summary, path, confidence "
-        "FROM nodes WHERE id = ?",
-        (node_id,),
+        "SELECT n.id, n.title, n.type, n.namespace, n.summary, n.path, n.confidence, "
+        f"{_VALID_AT_SQL} FROM nodes n WHERE n.id = :id",
+        {"id": node_id, "as_of": as_of},
     ).fetchone()
     if row is None:
         return None
@@ -566,12 +611,21 @@ def _node_row(conn: sqlite3.Connection, node_id: str) -> dict[str, Any] | None:
         "summary": row[4],
         "path": row[5],
         "confidence": row[6],
+        "current": bool(row[7]),
     }
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _iso_or_none(value: Any) -> str | None:
+    """A date field as YYYY-MM-DD, or None when absent or unparseable (the
+    validator reports bad dates; the index just ignores them)."""
+
+    parsed = coerce_date(value)
+    return parsed.isoformat() if parsed else None
 
 
 def _str_or_none(value: Any) -> str | None:

@@ -538,7 +538,7 @@ def _render_edge_types_md() -> str:
     lines: list[str] = [
         "# Edge Types",
         "",
-        "v1 inherits the Infinite Brain edge set unchanged. This file is rendered from the schema package; do not edit by hand.",
+        "v1 inherits the Infinite Brain edge set and adds `supersedes` / `superseded_by`. This file is rendered from the schema package; do not edit by hand.",
         "",
         "## Edge frontmatter shape",
         "",

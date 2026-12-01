@@ -719,16 +719,25 @@ def list_nodes_command(
         "--source-kind",
         help="Filter source nodes by source_kind (e.g. 'fda-510k-summary').",
     ),
+    current_only: bool = typer.Option(
+        False,
+        "--current-only",
+        help="Drop nodes that are superseded, ended or not yet valid on the reference date.",
+    ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Reference date (YYYY-MM-DD) for `current`. Default: today."
+    ),
 ) -> None:
     """List vault nodes as JSON. Used by the `query` skill for candidate selection.
 
     Returns one object per matching node with the frontmatter fields that
     matter for retrieval (id, title, type, namespace, summary, auto_inject,
     applicable_when, confidence, verified_at, staleness_signal, tags, plus
-    relevant type-specific fields). Includes the outbound edge list.
-    Sorted by id for deterministic output.
+    relevant type-specific fields). Includes the outbound edge list and
+    `current` (valid on the reference date). Sorted by id.
     """
 
+    day = _parse_date_option(as_of, "--as-of")
     try:
         nodes = list_nodes(
             path.resolve(),
@@ -736,6 +745,8 @@ def list_nodes_command(
             namespace=namespace,
             auto_inject_only=auto_inject_only,
             source_kind=source_kind,
+            current_only=current_only,
+            as_of=day,
         )
     except VaultNotFoundError as exc:
         typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
@@ -780,6 +791,16 @@ def get_node_command(
 # ---------------------------------------------------------------------------
 # Search and graph index (_system/cb-index.sqlite)
 # ---------------------------------------------------------------------------
+
+
+def _parse_date_option(value: str | None, flag: str) -> date | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        typer.secho(f"error: {flag} must be YYYY-MM-DD, got {value!r}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from exc
 
 
 def _index_error_exit(exc: Exception) -> typer.Exit:
@@ -836,6 +857,14 @@ def search_command(
         "--all-terms",
         help="Require every query term to match (default: any term; BM25 ranks fuller matches higher).",
     ),
+    current_only: bool = typer.Option(
+        False,
+        "--current-only",
+        help="Drop nodes that are superseded, ended or not yet valid on the reference date.",
+    ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Reference date (YYYY-MM-DD) for `current`. Default: today."
+    ),
     rebuild: bool = typer.Option(
         False, "--rebuild", help="Force an index rebuild before searching."
     ),
@@ -856,6 +885,8 @@ def search_command(
             namespace=namespace,
             limit=limit,
             all_terms=all_terms,
+            as_of=_parse_date_option(as_of, "--as-of"),
+            current_only=current_only,
             rebuild=rebuild,
         )
     except (VaultNotFoundError, SearchIndexError) as exc:
@@ -886,6 +917,9 @@ def neighbors_command(
         "-e",
         help="Only follow this edge type. Repeat for several (e.g. -e derived_from -e supports).",
     ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Reference date (YYYY-MM-DD) for `current`. Default: today."
+    ),
     rebuild: bool = typer.Option(
         False, "--rebuild", help="Force an index rebuild before walking."
     ),
@@ -905,6 +939,7 @@ def neighbors_command(
             depth=depth,
             direction=direction,
             edge_types=edge_types or None,
+            as_of=_parse_date_option(as_of, "--as-of"),
             rebuild=rebuild,
         )
     except (VaultNotFoundError, SearchIndexError, ValueError) as exc:

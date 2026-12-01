@@ -129,8 +129,17 @@ def test_get_active_node_types_unknown_profile_acts_like_default() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_edge_type_count_is_ten() -> None:
-    assert len(EDGE_TYPE_SPECS) == 10
+def test_edge_type_count_is_twelve() -> None:
+    # The ten Infinite Brain edges plus supersedes / superseded_by.
+    assert len(EDGE_TYPE_SPECS) == 12
+
+
+def test_supersedes_and_superseded_by_are_inverse() -> None:
+    s = get_edge_type("supersedes")
+    b = get_edge_type("superseded_by")
+    assert s is not None and b is not None
+    assert s.inverse == "superseded_by"
+    assert b.inverse == "supersedes"
 
 
 def test_edge_type_names_are_unique() -> None:

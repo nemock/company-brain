@@ -262,6 +262,13 @@ cb get-node pillar-no-pediatric-use                 # full node + edges both way
 cb get-node regulatory-clearance-K231234-cardiotrace-pro-v2
 ```
 
+Knowledge changes, and the vault keeps the history. When a price, decision or pillar is replaced, the new node gets a `valid_from` date and a `supersedes` edge to the old one, which stays as history. Search ranks current nodes first and marks every result `current: true|false`; `--as-of` answers what held on an earlier date; rendered documents use only what was valid on their own date. Details: [docs/schema.md → Change over time](docs/schema.md#change-over-time).
+
+```bash
+cb search "seat price" --current-only               # only what holds today
+cb search "seat price" --as-of 2026-03-01 --current-only   # what we believed in March
+```
+
 Search and graph walks run against a derived SQLite index at `_system/cb-index.sqlite` (full-text search via SQLite's built-in FTS5, plus node and edge tables). The markdown files stay the source of truth: every call checks the index against the node files and rebuilds it if anything changed, so it is never stale. It's gitignored and safe to delete. No extra dependencies; it needs a Python whose SQLite includes FTS5, which python.org, Homebrew and uv-managed Pythons do.
 
 ### Generate documents (doc-generate)

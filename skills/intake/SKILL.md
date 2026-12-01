@@ -88,6 +88,19 @@ Intake rules:
 
 The validator emits a `--strict` warning when more than one node of the same `(type, namespace)` carries `primary: true`. Renders still produce deterministic output (alphabetical among the primaries) with a footer note, so an over-marked vault stays useful until you tidy it.
 
+## When something already in the vault has changed
+
+If what the user tells you replaces a node that already exists (a new price, a reversed decision, a competitor's new clearance, a pillar that no longer holds), **do not edit the old node's claim.** Write a new node and retire the old one:
+
+1. Create the new node with its own id (e.g. `fact-seat-price-2026-h2`, `decision-014-pediatric-in-scope`).
+2. Give it `valid_from: <date the change took effect>` (ask if the user doesn't say; today's date is a reasonable default for "as of now").
+3. Add an edge on the new node: `{target: <old-id>, type: supersedes, weight: 0.9, note: "<why>"}`.
+4. Leave the old node's body as it was. `cb maintain repair` will add the inverse `superseded_by` edge and close its `valid_until`.
+
+The old node stays as history: search still finds it (flagged `current: false`), and documents rendered for earlier dates still use it. Editing it in place would erase what the company believed before, and why.
+
+Use `supersedes` only when the old claim *stopped being true*. Versions that each stay true for their own period (an IFU revision, a quarterly metric snapshot) use `preceded_by` or a new dated fact without `supersedes`.
+
 ## After writing nodes
 
 Always run:

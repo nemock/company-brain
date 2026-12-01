@@ -59,6 +59,7 @@ from .schema import (
     get_active_node_types,
     get_node_type,
 )
+from .temporal import coerce_date, status, supersessions
 from .vault import Node, Vault, VaultNotFoundError, load_vault, split_frontmatter
 from .vault_log import append_entry
 
@@ -152,6 +153,11 @@ class AuditReport:
 # review (unless it is a source, or its staleness_signal starts "Frozen").
 DEFAULT_STALE_AFTER_MONTHS = 6.0
 
+# Edges that mean "this node's claim leans on that one". A current node
+# leaning on an outdated one is flagged; history edges (supersedes,
+# preceded_by), contradicts and related_to are not.
+_RESTS_ON_EDGE_TYPES = frozenset({"derived_from", "depends_on", "supports", "part_of"})
+
 # Node types that state claims and so should trace back to evidence.
 _CLAIM_TYPES = frozenset({"pillar", "decision", "pattern", "hypothesis", "fact"})
 
@@ -206,6 +212,12 @@ def repair(vault_path: Path, *, dry_run: bool = False) -> RepairResult:
     for node in vault.nodes:
         actions = _repair_missing_inverse_edges(node, vault, vault_path, dry_run=dry_run)
         result.actions.extend(actions)
+
+    # 3b. Close the validity window of superseded nodes. Reload first so
+    # inverse superseded_by edges added above are visible.
+    if not dry_run and any(a.code == "added-inverse-edge" for a in result.actions):
+        vault = load_vault(vault_path)
+    result.actions.extend(_repair_close_superseded(vault, vault_path, dry_run=dry_run))
 
     # 4. INDEX.md regeneration — always done at the end of a repair.
     if not dry_run:
@@ -641,6 +653,44 @@ def _repair_missing_inverse_edges(
                 note=f"auto-added inverse of {edge.type} from {node.id}",
             )
         out.append(action)
+    return out
+
+
+def _repair_close_superseded(
+    vault: Vault, vault_path: Path, *, dry_run: bool
+) -> list[RepairAction]:
+    """Set ``valid_until`` on a superseded node from its successor's
+    ``valid_from``.
+
+    Only when unambiguous: the old node has no ``valid_until`` yet, exactly
+    one successor has a ``valid_from`` (the earliest, if several do), and
+    that date is after the old node's own ``valid_from``. An explicit
+    ``valid_until`` is never overwritten.
+    """
+
+    out: list[RepairAction] = []
+    by_id = vault.nodes_by_id
+    for old_id, successors in sorted(supersessions(vault).items()):
+        old = by_id[old_id]
+        if old.frontmatter.get("valid_until") is not None:
+            continue
+        dated = sorted((s.effective, s.successor) for s in successors if s.effective)
+        if not dated:
+            continue
+        effective, successor = dated[0]
+        old_from = coerce_date(old.frontmatter.get("valid_from"))
+        if old_from is not None and effective <= old_from:
+            continue  # would invert the window; leave it for a human
+        out.append(
+            RepairAction(
+                code="closed-superseded-validity",
+                node_id=old.id,
+                path=old.path,
+                detail=f"set valid_until {effective.isoformat()} (valid_from of {successor}, which supersedes it)",
+            )
+        )
+        if not dry_run:
+            _set_frontmatter_field(vault_path / old.path, "valid_until", effective)
     return out
 
 
@@ -1138,11 +1188,40 @@ def _audit_lint_findings(
         contradictions,
     )
 
-    # 7. Due for review: verified_at older than the threshold.
+    # 7. Current nodes that rest on nodes no longer valid today.
+    succession = supersessions(vault)
+    statuses = {n.id: status(n, today, succession) for n in nodes}
+    outdated: list[str] = []
+    for node in nodes:
+        if not statuses[node.id].valid:
+            continue
+        for edge in node.edges:
+            if edge.type not in _RESTS_ON_EDGE_TYPES or edge.target not in statuses:
+                continue
+            target = statuses[edge.target]
+            if target.valid:
+                continue
+            why = target.reason or "not current"
+            if target.reason == "superseded" and target.superseded_by:
+                why += f" by {', '.join(target.superseded_by)}"
+            elif target.reason == "ended" and target.valid_until:
+                why += f" {target.valid_until.isoformat()}"
+            outdated.append(f"{node.id} {edge.type} {edge.target} ({why})")
+    add(
+        "notice",
+        "rests-on-outdated",
+        "{n} edge(s) from a current node to one that is superseded, ended or not yet "
+        "valid. Re-point the edge at the successor, or re-check the claim.",
+        outdated,
+    )
+
+    # 8. Due for review: verified_at older than the threshold.
     due: list[tuple[float, str]] = []
     for node in nodes:
         if node.type == "source":
             continue  # sources are immutable records of what was captured
+        if not statuses[node.id].valid:
+            continue  # history: superseded or ended nodes aren't re-verified
         signal = " ".join(str(node.frontmatter.get("staleness_signal") or "").split())
         if signal.lower().startswith("frozen"):
             continue

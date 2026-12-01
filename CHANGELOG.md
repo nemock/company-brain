@@ -6,7 +6,7 @@ The schema is data; profile / node-type / edge-type additions are minor-version-
 
 ## [Unreleased]
 
-Search, graph index, an MCP server, lint checks, and a vault log. Until now the `query` skill found candidates only by reading node summaries from `cb list-nodes`, which stops scaling at a few hundred nodes and can't find a node by what its body says. This adds a derived SQLite index with full-text search and multi-hop edge walks. The markdown files stay the source of truth; the index is disposable.
+Search, graph index, an MCP server, lint checks, a vault log, and change over time. Until now the `query` skill found candidates only by reading node summaries from `cb list-nodes`, which stops scaling at a few hundred nodes and can't find a node by what its body says. This adds a derived SQLite index with full-text search and multi-hop edge walks. The markdown files stay the source of truth; the index is disposable.
 
 ### Added
 
@@ -19,19 +19,26 @@ Search, graph index, an MCP server, lint checks, and a vault log. Until now the 
 - **Lint checks in `cb maintain audit`** ([`src/company_brain/maintain.py`](src/company_brain/maintain.py)) — seven new findings, each listing the nodes involved: `isolated-node`, `unused-source`, `no-provenance` (pillar/decision/pattern/hypothesis/fact without `derived_from`), `dangling-mention` and `unlinked-mention` (backticked ids and `[[wikilinks]]` in bodies, fenced code ignored), `open-contradiction`, and `review-due` (`verified_at` older than `--stale-after-months`, default 6; sources and nodes whose `staleness_signal` starts "Frozen" are skipped). New flags: `--json`, `--today`, `--stale-after-months`, `--max-items`. `AuditFinding` gains an `items` list. Run against the bundled examples, the checks surface real gaps, e.g. `saas-fictional` bodies cite `decision-002` / `decision-003`, which aren't node ids.
 - **The vault log, `_system/LOG.md`** ([`src/company_brain/vault_log.py`](src/company_brain/vault_log.py)) — append-only, committed, one parseable heading per entry (`## [2026-12-01] ingest | Q3 board deck`) plus optional `Nodes:` line and note. `cb log add` / `cb log show` (`--kind`, `--limit`, `--json`). `cb maintain repair` and `decay` append an entry when they change a node (dry runs and no-op re-runs don't). The index fingerprint ignores the log, so logging never forces a search-index rebuild.
 - **Vault `.gitattributes`** — `cb scaffold` writes `_system/LOG.md merge=union`, so log entries appended on two branches merge without a conflict (tested against real git). Additive: an existing `.gitattributes` gets the one rule appended and is otherwise untouched; existing vaults pick it up on their next `cb scaffold --force`.
+- **Change over time** ([`src/company_brain/temporal.py`](src/company_brain/temporal.py), [docs/schema.md → Change over time](docs/schema.md#change-over-time)) — optional `valid_from` / `valid_until` base fields and a `supersedes` / `superseded_by` edge pair (declared inverses). A node is valid on date D when inside its window and not superseded with effect on or before D (the successor's `valid_from`, or at once). One rule, applied everywhere:
+  - `cb search`, `cb list-nodes`, `cb neighbors` and `cb get-node` mark every node `current`; search ranks current nodes first. `--current-only` drops history and `--as-of YYYY-MM-DD` answers "what held then"; the MCP `search`, `list_nodes` and `neighbors` tools take `current_only` / `as_of`, and the server instructions tell the model to answer from current nodes and present older ones as history.
+  - `cb render` builds every document from the nodes valid on its `generation_date`, so an MRD never presents a superseded fact as current and a pinned-date render reproduces what was true then.
+  - `cb maintain repair` fills the inverse `superseded_by` edge and sets a superseded node's `valid_until` from its successor's `valid_from`; never overwrites an explicit value or inverts a window.
+  - `cb maintain audit` adds `rests-on-outdated` (a current node whose `derived_from` / `depends_on` / `supports` / `part_of` edge points at a superseded, ended or not-yet-valid node); `review-due` skips history.
+  - `cb validate` errors on unparseable dates (`invalid-date`), `valid_until <= valid_from` (`validity-window-inverted`) and `self-supersession`; warns on `supersedes-type-mismatch`.
 - **`recent_log` MCP tool** — the newest log entries, so an agent arriving at a vault can see what changed recently.
 
 ### Changed
 
 - **`query` skill** — Stage B now starts with `cb search` and falls back to `cb list-nodes` for type-shaped questions; Stage D documents `cb neighbors` for multi-hop walks. Checks `cb log show` before answering. New "Filing a good answer back" section: with the user's OK, a synthesized answer becomes a `note` node (`tags: [query-answer]`) with a `derived_from` edge to every node it cites, then a `query` log entry.
 - **`maintain` skill** — documents the lint checks and adds a judgment-based lint pass for what code can't find (implicit contradictions, entities mentioned often with no node of their own). Proposes fixes, writes only on approval, logs the pass.
-- **`intake` and `atomize` skills** — end each session with a `cb log add` entry listing the nodes created.
+- **`intake` and `atomize` skills** — end each session with a `cb log add` entry listing the nodes created. When new information replaces a node, they write a new node with `valid_from` and a `supersedes` edge instead of editing the old one; atomize uses `contradicts` when neither claim is clearly newer.
+- **Edge set** — 12 types (was 10). Example vaults' committed `_system/EDGE-TYPES.md` / `FRONTMATTER-SCHEMA.md` are not regenerated here; `cb scaffold --force` refreshes them in any vault.
 - **`cb maintain audit`** — prints each finding's node list (capped by `--max-items`).
 - **Vault `.gitignore` managed block** — ignores `_system/cb-index.sqlite*` and its temp files. Existing vaults pick this up on `cb scaffold --force`; until then, add the two lines by hand or leave the file untracked.
 
 ### Tests
 
-526 passing (was 418 in v0.8.1; +108 new across [`tests/test_index.py`](tests/test_index.py), [`tests/test_mcp_server.py`](tests/test_mcp_server.py) and [`tests/test_lint_and_log.py`](tests/test_lint_and_log.py), including a real-git union-merge test). Ruff clean.
+557 passing (was 418 in v0.8.1; +139 new across [`tests/test_index.py`](tests/test_index.py), [`tests/test_mcp_server.py`](tests/test_mcp_server.py), [`tests/test_lint_and_log.py`](tests/test_lint_and_log.py) and [`tests/test_temporal.py`](tests/test_temporal.py), including a real-git union-merge test and a render of all 21 documents against a vault with a superseded pillar). Ruff clean.
 
 ---
 

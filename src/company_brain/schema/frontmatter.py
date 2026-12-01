@@ -68,6 +68,18 @@ BASE_REQUIRED_FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("related", FieldType.LIST, "Loose related-to references (untyped). Prefer edges.", default=list()),
     FieldSpec("source_url", FieldType.STRING, "External URL backing this node, when one exists.", required=False),
     FieldSpec(
+        "valid_from",
+        FieldType.DATE,
+        "ISO date the claim became true in the world (not when it was captured; that's verified_at). Omit if it has always held.",
+        required=False,
+    ),
+    FieldSpec(
+        "valid_until",
+        FieldType.DATE,
+        "ISO date the claim stopped being true (exclusive). Omit while it still holds. `cb maintain repair` fills it from a superseding node's valid_from.",
+        required=False,
+    ),
+    FieldSpec(
         "controlled_document",
         FieldType.BOOLEAN,
         "Affirmative declaration that this is a planning artifact, not a controlled record.",

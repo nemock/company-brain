@@ -26,6 +26,7 @@ from typing import Any
 
 from .. import __version__
 from ..vault import Node, Vault, load_vault
+from ..temporal import current_view
 from .engine import build_environment, load_branding
 from .html_writer import render_html
 from .mrd import (
@@ -63,7 +64,9 @@ def render_one_pager(
             f"one-pager supports {sorted(_ONE_PAGER_FORMATS)}; got '{output_format}'"
         )
 
-    vault = load_vault(vault_path)
+    # Documents describe what holds on their own date: superseded and
+    # ended nodes are history, not current claims.
+    vault = current_view(load_vault(vault_path), generation_date)
     branding = load_branding(vault_path)
     env = build_environment(vault_path)
     template = env.get_template("one-pager.md.j2")

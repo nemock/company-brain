@@ -168,6 +168,10 @@ Unknown skill outputs fall back to generic atomization (markdown handling above)
 - Does not extract from image formats with `cb extract` — use Claude's vision for those.
 - Does not modify the *original* source file. The atomized version lives in the vault; the original stays where it is.
 
+## When the document updates something already in the vault
+
+Before writing a derived node, `cb search` for its key terms. If the vault already holds a node the document *replaces* (a newer price, a revised decision, an updated competitor fact), don't edit the existing node: write the new one with `valid_from` (the date the document says the change took effect, else the document's date) and a `supersedes` edge to the old node. If the document merely *disagrees* with the vault and neither is clearly newer, add a `contradicts` edge instead and flag it to the user. Same rules as `intake` → "When something already in the vault has changed".
+
 ## After atomizing
 
 Always run:

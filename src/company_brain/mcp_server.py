@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import date
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,7 +63,12 @@ confidence below 0.5, stale verified_at dates, and contradicts edges. Say so \
 when the vault does not contain the answer rather than guessing.
 
 Claims derived from founder-vision, strategic-thesis or domain-expertise \
-sources are bets, not measurements; say which kind each claim is."""
+sources are bets, not measurements; say which kind each claim is.
+
+Knowledge changes over time. A node with current=false was superseded by a \
+newer node or its valid_until has passed: answer from the current node, and \
+mention the older one only as history ("until March we said X"). For "what \
+did we believe on date D", pass as_of=D with current_only=true."""
 
 
 class ToolError(Exception):
@@ -104,6 +110,8 @@ def _search(vault: Path, args: dict[str, Any]) -> Any:
         namespace=_optional_str(args, "namespace"),
         limit=_optional_int(args, "limit", default=10, minimum=1, maximum=50),
         all_terms=_optional_bool(args, "all_terms"),
+        as_of=_optional_date(args, "as_of"),
+        current_only=_optional_bool(args, "current_only"),
     )
 
 
@@ -126,6 +134,7 @@ def _neighbors(vault: Path, args: dict[str, Any]) -> Any:
         depth=_optional_int(args, "depth", default=1, minimum=1, maximum=MAX_NEIGHBOR_DEPTH),
         direction=direction,
         edge_types=edge_types or None,
+        as_of=_optional_date(args, "as_of"),
     )
 
 
@@ -136,6 +145,8 @@ def _list_nodes(vault: Path, args: dict[str, Any]) -> Any:
         namespace=_optional_str(args, "namespace"),
         auto_inject_only=_optional_bool(args, "auto_inject_only"),
         source_kind=_optional_str(args, "source_kind"),
+        current_only=_optional_bool(args, "current_only"),
+        as_of=_optional_date(args, "as_of"),
     )
     return {"count": len(nodes), "nodes": nodes}
 
@@ -162,7 +173,8 @@ TOOLS: tuple[Tool, ...] = (
             "Ranked full-text search (BM25) over node titles, summaries, tags, "
             "applicable_when and bodies. Returns the best-matching nodes with id, "
             "title, type, summary, confidence, verified_at, a relevance score "
-            "(higher is better) and a snippet. Use short noun phrases, not whole "
+            "(higher is better), a snippet, and `current` (false when superseded or "
+            "ended; current nodes rank first). Use short noun phrases, not whole "
             "sentences; run several searches for a broad question."
         ),
         input_schema={
@@ -180,6 +192,14 @@ TOOLS: tuple[Tool, ...] = (
                 "all_terms": {
                     "type": "boolean",
                     "description": "Require every term to match (default: any term).",
+                },
+                "current_only": {
+                    "type": "boolean",
+                    "description": "Drop nodes superseded, ended or not yet valid on as_of.",
+                },
+                "as_of": {
+                    **_STR,
+                    "description": "YYYY-MM-DD reference date for `current` (default today). With current_only, answers what held on that date.",
                 },
             },
             "required": ["query"],
@@ -207,7 +227,8 @@ TOOLS: tuple[Tool, ...] = (
             "Walk typed edges from one node up to 3 hops. Each reached node appears "
             "once, at its shortest distance, with the edge that reached it. Edge "
             "types: derived_from, supports, contradicts, depends_on, part_of, "
-            "preceded_by, followed_by, related_to, authored_by, tagged_with."
+            "preceded_by, followed_by, supersedes, superseded_by, related_to, "
+            "authored_by, tagged_with."
         ),
         input_schema={
             "type": "object",
@@ -231,6 +252,10 @@ TOOLS: tuple[Tool, ...] = (
                     "type": "array",
                     "items": _STR,
                     "description": "Only follow these edge types.",
+                },
+                "as_of": {
+                    **_STR,
+                    "description": "YYYY-MM-DD reference date for `current` (default today). With current_only, answers what held on that date.",
                 },
             },
             "required": ["id"],
@@ -257,6 +282,14 @@ TOOLS: tuple[Tool, ...] = (
                 "source_kind": {
                     **_STR,
                     "description": "For sources, e.g. 'customer-interview'.",
+                },
+                "current_only": {
+                    "type": "boolean",
+                    "description": "Drop nodes superseded, ended or not yet valid on as_of.",
+                },
+                "as_of": {
+                    **_STR,
+                    "description": "YYYY-MM-DD reference date for `current` (default today). With current_only, answers what held on that date.",
                 },
             },
             "additionalProperties": False,
@@ -323,6 +356,16 @@ def _optional_str(args: dict[str, Any], key: str) -> str | None:
     if not isinstance(value, str):
         raise _InvalidParams(f"'{key}' must be a string")
     return value
+
+
+def _optional_date(args: dict[str, Any], key: str) -> date | None:
+    value = _optional_str(args, key)
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise _InvalidParams(f"'{key}' must be a date, YYYY-MM-DD") from exc
 
 
 def _optional_bool(args: dict[str, Any], key: str) -> bool:

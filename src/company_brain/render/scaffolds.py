@@ -30,6 +30,7 @@ from typing import Any, Callable
 
 from .. import __version__
 from ..vault import Vault, load_vault
+from ..temporal import current_view
 from .engine import Branding, build_environment, load_branding
 from .html_writer import render_html
 from .mrd import (
@@ -91,7 +92,9 @@ def render_scaffold(
         )
 
     entry = SCAFFOLD_REGISTRY[doc_name]
-    vault = load_vault(vault_path)
+    # Documents describe what holds on their own date: superseded and
+    # ended nodes are history, not current claims.
+    vault = current_view(load_vault(vault_path), generation_date)
     profile_name = vault.profile_name or "default"
 
     if entry.profile_required is not None and profile_name != entry.profile_required:

@@ -167,8 +167,10 @@ def test_search_result_shape(vault: Path) -> None:
     hit = search(vault, "pediatric", limit=1)["results"][0]
     assert set(hit) == {
         "id", "title", "type", "namespace", "summary", "path",
-        "confidence", "verified_at", "score", "snippet",
+        "confidence", "verified_at", "valid_from", "valid_until", "current",
+        "score", "snippet",
     }
+    assert hit["current"] is True
     assert (vault / hit["path"]).is_file()
     assert "[" in hit["snippet"]
 

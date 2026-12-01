@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from .schema import (
     EDGE_TYPES,
@@ -37,6 +38,7 @@ from .schema import (
     get_active_node_types,
     get_node_type,
 )
+from .temporal import SUPERSEDED_BY, SUPERSEDES, coerce_date
 from .vault import Node, Vault, VaultNotFoundError, load_vault
 
 
@@ -196,6 +198,70 @@ def _check_node(node: Node, vault: Vault) -> list[ValidationIssue]:
     issues.extend(_check_metric_id_resolves(node, spec, vault))
     issues.extend(_check_belongs_to_product_resolves(node, spec, vault))
     issues.extend(_check_edges(node, vault))
+    issues.extend(_check_validity(node, vault))
+    return issues
+
+
+def _check_validity(node: Node, vault: Vault) -> list[ValidationIssue]:
+    """valid_from / valid_until parse and are ordered; supersedes edges join
+    nodes of the same type and don't point at the node itself."""
+
+    issues: list[ValidationIssue] = []
+    dates: dict[str, Any] = {}
+    for key in ("valid_from", "valid_until"):
+        if key not in node.frontmatter or node.frontmatter[key] is None:
+            continue
+        parsed = coerce_date(node.frontmatter[key])
+        if parsed is None:
+            issues.append(
+                ValidationIssue(
+                    "error",
+                    "invalid-date",
+                    f"'{node.id}' has {key}: {node.frontmatter[key]!r}, which is not an ISO date (YYYY-MM-DD).",
+                    node_id=node.id,
+                    path=node.path,
+                )
+            )
+        else:
+            dates[key] = parsed
+    if len(dates) == 2 and dates["valid_until"] <= dates["valid_from"]:
+        issues.append(
+            ValidationIssue(
+                "error",
+                "validity-window-inverted",
+                f"'{node.id}' has valid_until {dates['valid_until']} on or before valid_from {dates['valid_from']}.",
+                node_id=node.id,
+                path=node.path,
+            )
+        )
+
+    by_id = vault.nodes_by_id
+    for edge in node.edges:
+        if edge.type not in (SUPERSEDES, SUPERSEDED_BY):
+            continue
+        if edge.target == node.id:
+            issues.append(
+                ValidationIssue(
+                    "error",
+                    "self-supersession",
+                    f"'{node.id}' has a {edge.type} edge to itself.",
+                    node_id=node.id,
+                    path=node.path,
+                )
+            )
+            continue
+        other = by_id.get(edge.target)
+        if other is not None and other.type != node.type:
+            issues.append(
+                ValidationIssue(
+                    "warning",
+                    "supersedes-type-mismatch",
+                    f"'{node.id}' ({node.type}) {edge.type} '{other.id}' ({other.type}). "
+                    "A node is normally replaced by a newer node of the same type.",
+                    node_id=node.id,
+                    path=node.path,
+                )
+            )
     return issues
 
 
